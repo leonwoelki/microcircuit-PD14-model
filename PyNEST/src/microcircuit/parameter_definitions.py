@@ -131,6 +131,111 @@ def load_mapping(source: "dict | str | os.PathLike") -> dict:
     return loaded
 
 
+# NEST kernel parameters that have a counterpart among the model parameters, mapped to the name of
+# the `Parameters` field. `merge_kernel_params()` handles these keys; `data_path` is not a NEST
+# parameter in this context (see there).
+KERNEL_PARAM_TO_FIELD = {
+    "resolution": "sim_resolution",
+    "rng_seed": "rng_seed",
+    "local_num_threads": "local_num_threads",
+    "overwrite_files": "overwrite_files",
+    "print_time": "print_time",
+    "data_path": "data_path",
+}
+
+
+def merge_kernel_params(
+    params: "Parameters", kernel_params: "dict | None", explicit: "set | None" = None
+) -> "tuple[Parameters, dict]":
+    """
+    Merges NEST kernel parameters into the model parameters.
+
+    A few kernel parameters have a model counterpart (`KERNEL_PARAM_TO_FIELD`). Each of these can
+    be set only once, either as model parameter or as kernel parameter:
+
+    - If the model parameter was set explicitly, the same value or not, this is an error. All
+      conflicts are reported in one `ValueError`.
+    - Otherwise the kernel value overrides the model parameter (with a warning if the value
+      differs from the current one). The model parameters are re-validated with the overrides,
+      so that all derived quantities agree with what NEST uses.
+
+    `data_path` is mapped to `Parameters.data_path` and is never passed to NEST: NEST would put
+    its `data_path` in front of the recorder labels, which already contain the full path.
+
+    No NEST call is made here. The remaining kernel parameters are not checked either; NEST
+    rejects unknown, read-only and ill-typed ones when they are set.
+
+    Parameters:
+    -----------
+
+    params: Parameters
+        Model parameters. Not modified.
+
+    kernel_params: dict or None
+        Kernel parameters as given by the user.
+
+    explicit: set of str, optional
+        Names of the model parameters that count as set by the user. Defaults to
+        `params.model_fields_set`.
+
+    Returns:
+    --------
+
+    Parameters
+        Model parameters with the overlapping kernel parameters applied. `model_fields_set` is
+        that of `params` plus the overridden fields. `params` itself if nothing was overridden.
+
+    dict
+        The kernel parameters to pass to NEST, without the overlapping ones.
+    """
+
+    kernel_params = dict(kernel_params or {})
+    explicit = params.model_fields_set if explicit is None else set(explicit)
+
+    overlapping = {k: v for k, v in kernel_params.items() if k in KERNEL_PARAM_TO_FIELD}
+    nest_params = {k: v for k, v in kernel_params.items() if k not in KERNEL_PARAM_TO_FIELD}
+
+    conflicts = [
+        f"'{field}' is set in --params ({getattr(params, field)!r}) and its kernel "
+        f"counterpart '{k}' is set in --kernel_params ({v!r})"
+        for k, v in overlapping.items()
+        if (field := KERNEL_PARAM_TO_FIELD[k]) in explicit
+    ]
+    if conflicts:
+        raise ValueError(
+            "Conflicting parameters: "
+            + "; ".join(conflicts)
+            + ". A parameter can only be set once, either through --params or through "
+            "--kernel_params. Remove it from one of the two."
+        )
+
+    if not overlapping:
+        return params, nest_params
+
+    overrides = {KERNEL_PARAM_TO_FIELD[k]: v for k, v in overlapping.items()}
+
+    # Re-validate from the fields set so far (not from model_dump(), whose computed fields are
+    # rejected as extra inputs). Warnings that validation already issued for these fields
+    # (e.g. for delay_cv) are not repeated.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        merged = Parameters.model_validate(
+            {**params.model_dump(include=params.model_fields_set), **overrides}
+        )
+
+    for k in overlapping:
+        field = KERNEL_PARAM_TO_FIELD[k]
+        old, new = getattr(params, field), getattr(merged, field)
+        if new != old:
+            warnings.warn(
+                f"kernel_params['{k}'] = {new!r} overrides the model parameter {field} = {old!r}.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+    return merged, nest_params
+
+
 class Parameters(BaseModel):
     model_config = ConfigDict(
         validate_assignment=True,

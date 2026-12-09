@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from microcircuit import helpers
-from microcircuit.parameter_definitions import Parameters, load_mapping
+from microcircuit.parameter_definitions import Parameters, load_mapping, merge_kernel_params
 
 
 def test_stimulus_defaults():
@@ -1033,3 +1033,166 @@ def test_benchmark_params_file():
     assert len(params.rec_dev) == 0
     assert params.print_time is False
     assert params.local_num_threads == 8
+
+
+# ---------------------------------------------------------------------------
+# merge_kernel_params(): kernel parameters overlapping with model parameters
+# ---------------------------------------------------------------------------
+
+
+def test_merge_kernel_params_passes_pure_kernel_params_on():
+    params = Parameters(N_scaling=0.5)
+
+    merged, nest_params = merge_kernel_params(params, {"use_compressed_spikes": False})
+
+    assert merged is params
+    assert nest_params == {"use_compressed_spikes": False}
+
+
+def test_merge_kernel_params_without_kernel_params():
+    params = Parameters()
+
+    for kernel_params in (None, {}):
+        merged, nest_params = merge_kernel_params(params, kernel_params)
+        assert merged is params
+        assert nest_params == {}
+
+
+def test_merge_kernel_params_overrides_default_with_warning():
+    params = Parameters(N_scaling=0.5)
+
+    with pytest.warns(
+        UserWarning,
+        match=r"kernel_params\['resolution'\] = 0.05 overrides.*" r"sim_resolution = 0.1",
+    ):
+        merged, nest_params = merge_kernel_params(params, {"resolution": 0.05})
+
+    assert merged.sim_resolution == 0.05
+    assert nest_params == {}  # applied through the model parameter, not passed on
+    assert params.sim_resolution == 0.1  # caller's instance untouched
+
+
+def test_merge_kernel_params_overrides_all_overlapping_keys():
+    kernel_params = {
+        "resolution": 0.05,
+        "rng_seed": 7,
+        "local_num_threads": 2,
+        "overwrite_files": True,
+        "print_time": True,
+        "adaptive_target_buffers": False,
+    }
+    params = Parameters()
+
+    with pytest.warns(UserWarning):
+        merged, nest_params = merge_kernel_params(params, kernel_params)
+
+    assert merged.sim_resolution == 0.05
+    assert merged.rng_seed == 7
+    assert merged.local_num_threads == 2
+    assert merged.overwrite_files is True
+    assert merged.print_time is True
+    assert nest_params == {"adaptive_target_buffers": False}
+
+
+def test_merge_kernel_params_no_warning_if_value_equals_default():
+    params = Parameters()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        merged, _ = merge_kernel_params(params, {"resolution": params.sim_resolution})
+
+    assert merged.sim_resolution == params.sim_resolution
+
+
+def test_merge_kernel_params_keeps_set_fields_and_recomputes_derived():
+    params = Parameters(N_scaling=0.5, K_scaling=0.25)
+
+    with pytest.warns(UserWarning):
+        merged, _ = merge_kernel_params(params, {"resolution": 0.05, "rng_seed": 7})
+
+    assert merged.N_scaling == 0.5
+    assert merged.K_scaling == 0.25
+    assert merged.model_fields_set == {"N_scaling", "K_scaling", "sim_resolution", "rng_seed"}
+    assert merged.num_pops == params.num_pops
+
+
+def test_merge_kernel_params_does_not_repeat_validation_warnings():
+    """Only the override warning is shown, not the delay_cv warning of the original validation."""
+
+    with pytest.warns(UserWarning, match="delay_cv"):
+        params = Parameters(delay_distribution="exponential", delay_cv=0.5)
+
+    with pytest.warns(UserWarning) as record:
+        merge_kernel_params(params, {"rng_seed": 7})
+
+    assert [str(w.message) for w in record if "delay_cv" in str(w.message)] == []
+    assert any("rng_seed" in str(w.message) for w in record)
+
+
+def test_merge_kernel_params_validates_overrides():
+    with pytest.raises(ValidationError):
+        merge_kernel_params(Parameters(), {"local_num_threads": 0})
+
+
+@pytest.mark.parametrize("value", [0.1, 0.05])  # equal and different
+def test_merge_kernel_params_conflict_with_explicit_field(value):
+    params = Parameters(sim_resolution=0.1)
+
+    with pytest.raises(ValueError, match="can only be set once") as e:
+        merge_kernel_params(params, {"resolution": value})
+
+    assert "'sim_resolution'" in str(e.value)
+    assert "'resolution'" in str(e.value)
+
+
+def test_merge_kernel_params_reports_all_conflicts_at_once():
+    params = Parameters(sim_resolution=0.1, rng_seed=1, print_time=False)
+
+    with pytest.raises(ValueError) as e:
+        merge_kernel_params(params, {"resolution": 0.1, "rng_seed": 1, "local_num_threads": 2})
+
+    message = str(e.value)
+    assert "'sim_resolution'" in message and "'rng_seed'" in message
+    assert "local_num_threads" not in message  # not set explicitly, so no conflict
+
+
+def test_merge_kernel_params_explicit_argument_replaces_model_fields_set():
+    params = Parameters(sim_resolution=0.1)
+
+    # nothing counts as set: the kernel value wins although the instance has the field set
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        merged, _ = merge_kernel_params(params, {"resolution": 0.1}, explicit=set())
+    assert merged.sim_resolution == 0.1
+
+    with pytest.raises(ValueError):
+        merge_kernel_params(Parameters(), {"resolution": 0.1}, explicit={"sim_resolution"})
+
+
+def test_merge_kernel_params_keeps_fields_not_counted_as_explicit():
+    """Values of the CLI's example file are kept, although they are not explicit."""
+
+    params = Parameters(N_scaling=0.2, K_scaling=0.2, data_path="data_example")
+
+    with pytest.warns(UserWarning):
+        merged, _ = merge_kernel_params(params, {"rng_seed": 3}, explicit=set())
+
+    assert merged.N_scaling == 0.2
+    assert merged.data_path == Path("data_example")
+
+
+def test_merge_kernel_params_data_path_override(tmp_path):
+    params = Parameters(N_scaling=0.5)
+
+    with pytest.warns(UserWarning, match="data_path"):
+        merged, nest_params = merge_kernel_params(params, {"data_path": str(tmp_path / "out")})
+
+    assert merged.data_path == tmp_path / "out"
+    assert "data_path" not in nest_params
+
+
+def test_merge_kernel_params_data_path_conflict(tmp_path):
+    params = Parameters(data_path=tmp_path / "a")
+
+    with pytest.raises(ValueError, match="data_path"):
+        merge_kernel_params(params, {"data_path": str(tmp_path / "a")})
