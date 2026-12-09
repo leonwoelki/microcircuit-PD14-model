@@ -10,6 +10,13 @@
 #   microcircuit run --params benchmark_params.yaml
 # or, in Python, with
 #   microcircuit.run("benchmark_params.yaml")
+#
+# NEST kernel settings that are not model parameters (e.g. use_compressed_spikes) are given
+# separately with `--kernel_params`; see examples/kernel_params.yaml in the repository:
+#   microcircuit run --params benchmark_params.yaml --kernel_params kernel_params.yaml
+# This file sets local_num_threads, rng_seed, print_time and data_path, which overlap with kernel
+# parameters of the same meaning (local_num_threads, rng_seed, print_time, data_path). Each of
+# them can be set only once, either here or in the kernel parameters, not in both.
 
 N_scaling: 1.0          # full-scale network
 K_scaling: 1.0

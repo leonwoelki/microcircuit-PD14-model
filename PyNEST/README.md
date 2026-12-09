@@ -1,5 +1,9 @@
 # PyNEST implementation
 
+> **Note:** this branch is the reference implementation of
+> [#102](https://github.com/INM-6/microcircuit-PD14-model/issues/102) (setting NEST kernel
+> parameters via `--kernel_params`). It is meant for reading and review and will not be merged.
+
 [![www.python.org](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org) 
 <a href="http://www.nest-simulator.org"> <img src="https://github.com/nest/nest-simulator/blob/master/doc/logos/nest-simulated.png" alt="NEST simulated" width="50"/></a> 
 
@@ -141,11 +145,64 @@ All bundled entry points read their parameters from a YAML file and hardcode not
 
 | Entry point | Parameter file |
 |--|--|
-| `microcircuit run [--params FILE]` | the small override file shipped with the package (`example_params.yaml`, 20 % scale), or `FILE` if given |
-| `microcircuit show_config [--params FILE]` | same as `run`; prints the full resolved parameter set including derived values |
-| `microcircuit.run(FILE)` (Python) | `FILE`; also accepts a `Parameters` instance and returns the timers |
+| `microcircuit run [--params ARG] [--kernel_params ARG]` | the small override file shipped with the package (`example_params.yaml`, 20 % scale), or `ARG` if given (a file or an inline mapping) |
+| `microcircuit show_config [--params ARG] [--kernel_params ARG]` | same as `run`; prints the full resolved parameter set including derived values, and the kernel parameters passed to NEST |
+| `microcircuit.run(FILE)` (Python) | `FILE`; also accepts a `Parameters` instance or a dict and returns the timers |
 
 None of them runs the full-scale model unless a file says so. The package also ships `benchmark_params.yaml` with the performance setting of the benchmarking recipe (full scale, no spike recording); `parameter_definitions.benchmark_params_file()` returns its path. For setting parameters directly in Python instead, e.g. `params = Parameters(); params.N_scaling = 0.2`, see [this example](https://microcircuit-pd14-model.readthedocs.io/en/latest/microcircuit_example.html).
+
+### Setting NEST kernel parameters
+
+NEST kernel parameters that are not part of the model, e.g. `use_compressed_spikes` or `adaptive_target_buffers`, are set with `--kernel_params`, outside the `Parameters` model:
+
+```bash
+microcircuit run --params benchmark_params.yaml --kernel_params examples/kernel_params.yaml
+```
+
+Both `--params` and `--kernel_params` accept either a YAML file or an inline mapping. A string is read as a file if such a file exists, otherwise as YAML (which includes JSON); it must be a mapping. Nothing is evaluated.
+
+```bash
+microcircuit run --params "{N_scaling: 0.1, K_scaling: 0.1}" --kernel_params '{"use_compressed_spikes": false}'
+```
+
+In the flow style, a space is needed after the colon: `{N_scaling:0.5}` is read as the single key `N_scaling:0.5` and rejected as an unknown parameter.
+
+Kernel parameters are not validated by the model. They are passed to NEST, which raises an error for unknown or read-only parameters and for wrong types. This happens when the model is created, before anything is built. Model and kernel parameters are set in a single call of `nest.set()`, so they must be consistent with each other: `total_num_virtual_procs` is accepted only if it equals `local_num_threads` (always set from the model parameters) times the number of MPI processes, and `tics_per_ms` (an integer) goes together with `resolution`.
+
+**Parameters that can be set only once.** Some kernel parameters have a model counterpart of the same meaning:
+
+| `Parameters` field  | NEST kernel parameter |
+|---------------------|-----------------------|
+| `sim_resolution`    | `resolution`          |
+| `rng_seed`          | `rng_seed`            |
+| `local_num_threads` | `local_num_threads`   |
+| `overwrite_files`   | `overwrite_files`     |
+| `print_time`        | `print_time`          |
+| `data_path`         | `data_path` (not passed to NEST, see below) |
+
+Each of these can be set either in `--params` or in `--kernel_params`, not in both:
+
+- If the model parameter was set explicitly, i.e., it is a key of the `--params` mapping (or in `Parameters.model_fields_set`), giving the kernel counterpart as well is a `ValueError`, even if the values are equal. All conflicts are reported at once. Without `--params`, no model parameter counts as set, although the packaged example file is used.
+- Otherwise the kernel value overrides the model parameter. This happens before the model is built, through validation of the parameters, so all derived quantities and the stored metadata agree with what NEST uses. A warning names the parameter and the old and new values if they differ.
+
+`data_path` is handled by the model and never passed to NEST: it sets `Parameters.data_path`, where the recorders write their data (through their labels) and the metadata is stored. If NEST's `data_path` were set as well, NEST would put it in front of the recorder labels and the output could end up in an unexpected folder.
+
+`show_config` prints the effective model parameters and the kernel parameters that are passed to NEST, without setting up NEST.
+
+In Python:
+
+```python
+import microcircuit
+
+timers = microcircuit.run(
+    "benchmark_params.yaml",                                  # Parameters, dict or file
+    kernel_params={"use_compressed_spikes": False},           # dict, file or inline string
+)
+```
+
+`Model(params, kernel_params)` takes the same arguments. The `Parameters` instance passed in is not modified; the effective parameters are in `model.params`.
+
+Two metadata files are stored in the data folder next to `params.json` (the effective model parameters): `kernel_params.json` with the kernel parameters exactly as given, and `kernel_status.json` with `nest.GetKernelStatus()` after the kernel setup, i.e., including NEST defaults. (Its `data_path` entry is NEST's default; the folder in use is `data_path` in `params.json`.)
 
 ### Number of threads and reproducibility
 

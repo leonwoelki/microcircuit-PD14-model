@@ -1,0 +1,12 @@
+# Example NEST kernel parameters for `--kernel_params` (see "Setting NEST kernel parameters" in
+# the README). The parameters are passed to NEST as they are.
+#
+# Only pure kernel settings are listed, i.e. parameters without a counterpart among the model
+# parameters, so that this file can be combined with any parameter file, e.g.
+#   microcircuit run --params benchmark_params.yaml --kernel_params examples/kernel_params.yaml
+#
+# resolution, rng_seed, local_num_threads, overwrite_files, print_time and data_path overlap with
+# the model parameters sim_resolution, rng_seed, ... and can only be set in one of the two files.
+
+use_compressed_spikes: false
+adaptive_target_buffers: true
