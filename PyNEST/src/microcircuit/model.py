@@ -34,6 +34,7 @@ import nest
 import numpy as np
 
 from microcircuit import helpers
+from microcircuit.parameter_definitions import Parameters, load_mapping, merge_kernel_params
 
 
 def _normal(mean, std):
@@ -125,18 +126,41 @@ class Model:
 
     Parameters
     ----------
-    params: Parameters
-        Object containing all model parameters.
+    params: Parameters, dict or path-like
+        Object containing all model parameters, or a dict or the path of a YAML file with parameter
+        overrides (see `Parameters.from_yaml()`). The instance is not modified: the effective
+        parameters, i.e., including overlapping `kernel_params`, are in `Model.params`.
+    kernel_params: dict, str or path-like, optional
+        NEST kernel parameters, as dict, path of a YAML file or inline YAML string. Parameters
+        that overlap with model parameters (`resolution`, `rng_seed`, `local_num_threads`,
+        `overwrite_files`, `print_time`, `data_path`) can be set either here or in `params`,
+        not in both (see `merge_kernel_params()`). All others are passed to NEST as they are.
+        Together with the model parameters they are set in a single call to `nest.set()`, so that
+        they must be consistent with each other, e.g. `total_num_virtual_procs` must equal
+        `local_num_threads` times the number of MPI processes.
+    explicit_params: set of str, optional
+        Names of the model parameters that count as set by the user when checking for conflicts
+        with `kernel_params`. Defaults to the fields set in `params`.
     """
 
-    def __init__(self, params):
+    def __init__(self, params, kernel_params=None, explicit_params=None):
 
-        self.params = params
+        if not isinstance(params, Parameters):
+            params = Parameters.model_validate(load_mapping(params))
+
+        # kernel parameters as given by the user (stored with the metadata)
+        self.kernel_params = load_mapping(kernel_params) if kernel_params is not None else {}
+
+        # effective model parameters, and the kernel parameters that go to NEST
+        self.params, self._nest_kernel_params = merge_kernel_params(
+            params, self.kernel_params, explicit_params
+        )
+
+        # initialize the NEST kernel first, so that invalid kernel parameters fail before
+        # anything is created
+        self._setup_nest()
 
         self._create_data_directory()
-
-        # initialize the NEST kernel
-        self._setup_nest()
 
     def create_nodes(self):
         """Creates all network nodes.
@@ -291,18 +315,32 @@ class Model:
     def _setup_nest(self):
         """Initializes the NEST kernel.
 
-        Reset the NEST kernel and pass parameters to it.
+        Reset the NEST kernel and pass the kernel-related model parameters and the user-supplied
+        kernel parameters to it.
+
+        All parameters are set in one call. NEST requires some of them together (`tics_per_ms`
+        with `resolution`), and setting `total_num_virtual_procs` in a later call would silently
+        change the number of threads set before.
         """
 
         nest.ResetKernel()
 
-        nest.set(
-            local_num_threads=self.params.local_num_threads,
-            resolution=self.params.sim_resolution,
-            rng_seed=self.params.rng_seed,
-            overwrite_files=self.params.overwrite_files,
-            print_time=self.params.print_time,
-        )
+        kernel_status = {
+            "local_num_threads": self.params.local_num_threads,
+            "resolution": self.params.sim_resolution,
+            "rng_seed": self.params.rng_seed,
+            "overwrite_files": self.params.overwrite_files,
+            "print_time": self.params.print_time,
+            **self._nest_kernel_params,
+        }
+
+        try:
+            nest.set(**kernel_status)
+        except (ValueError, nest.NESTError) as err:
+            raise ValueError(
+                f"NEST rejected the kernel parameters {sorted(kernel_status)} "
+                f"(user-supplied kernel_params: {sorted(self._nest_kernel_params)}): {err}"
+            ) from err
 
         helpers.message(f"RNG seed: {nest.rng_seed}")
         helpers.message(f"Total number of virtual processes: {nest.total_num_virtual_procs}")

@@ -39,16 +39,28 @@ from microcircuit.model import Model
 from microcircuit.parameter_definitions import Parameters
 
 
-def run(params: "Parameters | str | os.PathLike") -> dict:
+def run(
+    params: "Parameters | dict | str | os.PathLike",
+    kernel_params: "dict | str | os.PathLike | None" = None,
+    explicit_params: "set | None" = None,
+) -> dict:
     """
     Builds, simulates and evaluates the microcircuit, stores the metadata, and prints the timers.
 
     Parameters:
     -----------
 
-    params: Parameters, str or path-like
-        A `Parameters` instance, or the path of a YAML file with parameter overrides
+    params: Parameters, dict, str or path-like
+        A `Parameters` instance, or a dict or the path of a YAML file with parameter overrides
         (see `Parameters.from_yaml()`).
+
+    kernel_params: dict, str or path-like, optional
+        NEST kernel parameters: a dict, the path of a YAML file or an inline YAML string. See
+        `Model` and `merge_kernel_params()` for how they combine with `params`.
+
+    explicit_params: set of str, optional
+        Names of the model parameters that count as set by the user when checking for conflicts
+        with `kernel_params`. Defaults to the fields set in `params` (see `Model`).
 
     Returns:
     --------
@@ -61,11 +73,11 @@ def run(params: "Parameters | str | os.PathLike") -> dict:
         (`memory`).
     """
 
-    if not isinstance(params, Parameters):
-        params = Parameters.from_yaml(params)
-
     time_start = time.time()
-    model = Model(params)
+    model = Model(params, kernel_params, explicit_params)
+
+    # effective parameters, i.e. including overlapping kernel parameters
+    params = model.params
 
     ###############################################################################
     # Initialize the network with simulation, network and stimulation parameters,
