@@ -369,6 +369,48 @@ def test_data_path_override_puts_output_and_metadata_in_one_folder(tmp_path):
     assert str(nest.GetKernelStatus("data_path")) != str(data_path)
 
 
+def test_kernel_metadata_is_stored(tmp_path):
+    """kernel_params.json holds the kernel parameters as given, kernel_status.json the NEST status."""
+
+    kernel_params = {"rng_seed": 7, "use_compressed_spikes": False, "tics_per_ms": 2000}
+    params = tiny_params(tmp_path)
+
+    with pytest.warns(UserWarning):
+        model = Model(params, kernel_params, explicit_params=set())
+    model.create_nodes()
+    model.connect()
+    model.simulate(params.t_sim)
+    model.store_metadata()
+
+    # as given, including the key that overlaps with a model parameter
+    stored_kernel_params = json.loads((tmp_path / "kernel_params.json").read_text())
+    assert stored_kernel_params == kernel_params
+
+    kernel_status = json.loads((tmp_path / "kernel_status.json").read_text())
+    assert kernel_status["rng_seed"] == 7
+    assert kernel_status["use_compressed_spikes"] is False
+    assert kernel_status["tics_per_ms"] == 2000.0
+    assert kernel_status["resolution"] == params.sim_resolution
+    assert "total_num_virtual_procs" in kernel_status  # NEST default entries are included
+
+    # the snapshot is taken after the setup: simulating does not change it
+    assert kernel_status["biological_time"] == 0.0
+
+    # params.json holds the effective model parameters
+    assert json.loads((tmp_path / "params.json").read_text())["rng_seed"] == 7
+
+
+def test_kernel_metadata_without_kernel_params(tmp_path):
+    params = tiny_params(tmp_path)
+    model = Model(params)
+    model.create_nodes()
+    model.connect()
+    model.store_metadata()
+
+    assert json.loads((tmp_path / "kernel_params.json").read_text()) == {}
+    assert (tmp_path / "kernel_status.json").is_file()
+
+
 def test_data_path_conflict_raises(tmp_path):
     with pytest.raises(ValueError, match="data_path"):
         Model(tiny_params(tmp_path / "a"), {"data_path": str(tmp_path / "a")})

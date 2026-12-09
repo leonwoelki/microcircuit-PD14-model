@@ -195,7 +195,7 @@ class Model:
         nest.Cleanup()
 
     def store_metadata(self):
-        """Stores parameters, node ids and package versions in the data directory."""
+        """Stores parameters, kernel parameters, node ids and package versions in the data directory."""
 
         if not self.params.store_metadata or nest.Rank() != 0:
             return
@@ -210,6 +210,10 @@ class Model:
 
         # parameters (primary + derived, in one snapshot)
         helpers.dict2json(self.params.model_dump(), self.params.data_path / "params.json")
+
+        # kernel parameters as given by the user, and the effective kernel configuration
+        helpers.dict2json(self.kernel_params, self.params.data_path / "kernel_params.json")
+        helpers.dict2json(self.kernel_status, self.params.data_path / "kernel_status.json")
 
         # nodes (populations, readout neurons, recording/stimulus devices)
         nodes = {}
@@ -341,6 +345,9 @@ class Model:
                 f"NEST rejected the kernel parameters {sorted(kernel_status)} "
                 f"(user-supplied kernel_params: {sorted(self._nest_kernel_params)}): {err}"
             ) from err
+
+        # snapshot of the effective kernel configuration, including NEST defaults
+        self.kernel_status = nest.GetKernelStatus()
 
         helpers.message(f"RNG seed: {nest.rng_seed}")
         helpers.message(f"Total number of virtual processes: {nest.total_num_virtual_procs}")
