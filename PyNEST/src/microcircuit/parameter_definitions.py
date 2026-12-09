@@ -851,11 +851,7 @@ class Parameters(BaseModel):
     local_num_threads: int = Field(
         default=4,
         ge=1,
-        description=(
-            "Number of threads per MPI process. Note: when up-scaling the network, the model may "
-            "not run correctly if there are < 4 virtual processes (i.e, a thread in an MPI "
-            "process). If there are 4 or more MPI processes, this value can be set to 1."
-        ),
+        description="Number of threads per MPI process.",
         json_schema_extra={
             "unit": "",
             "latex": r"local\_num\_threads",

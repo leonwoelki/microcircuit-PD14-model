@@ -286,7 +286,7 @@ data_path: data_scale_0.20
 # section: simulation
 
 # local_num_threads: 4
-# Number of threads per MPI process. Note: when up-scaling the network, the model may not run correctly if there are < 4 virtual processes (i.e, a thread in an MPI process). If there are 4 or more MPI processes, this value can be set to 1.
+# Number of threads per MPI process.
 # unit: 
 # LaTeX: local\_num\_threads
 # section: simulation

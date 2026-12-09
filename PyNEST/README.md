@@ -147,6 +147,10 @@ All bundled entry points read their parameters from a YAML file and hardcode not
 
 None of them runs the full-scale model unless a file says so. The package also ships `benchmark_params.yaml` with the performance setting of the benchmarking recipe (full scale, no spike recording); `parameter_definitions.benchmark_params_file()` returns its path. For setting parameters directly in Python instead, e.g. `params = Parameters(); params.N_scaling = 0.2`, see [this example](https://microcircuit-pd14-model.readthedocs.io/en/latest/microcircuit_example.html).
 
+### Number of threads and reproducibility
+
+`local_num_threads` is the number of threads per MPI process. NEST results are reproducible only for a fixed *total* number of virtual processes (`local_num_threads` times the number of MPI processes): with a different number the network is a different realization, so the rates differ from a run with another number even for the same `rng_seed`. The reference rates `full_mean_rates` were obtained with 4 threads and no MPI. This is no error, and the model runs with any number of threads.
+
 ## Memory requirements
 
 | scaling factor (`= N_scaling = K_scaling`)  | Memory    |
