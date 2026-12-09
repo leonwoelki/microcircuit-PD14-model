@@ -30,26 +30,50 @@ Usage: microcircuit [options] run
        microcircuit [options] show_config
 
 Options:
-    -p FILE, --params FILE  YAML file with parameter overrides. Parameters not
-                            listed in the file take their defaults from the
-                            Parameters class. Without this option the small
-                            override file shipped with the package is used,
-                            which scales the network down to 20 %.
-    -v, --verbose           increase output
-    -h, --help              print this text
+    -p ARG, --params ARG         Parameter overrides: a YAML file, or an inline mapping such as
+                                 "{N_scaling: 0.5, K_scaling: 0.5}". Parameters not listed take
+                                 their defaults from the Parameters class. Without this option
+                                 the small override file shipped with the package is used,
+                                 which scales the network down to 20 %.
+    -k ARG, --kernel_params ARG  NEST kernel parameters: a YAML file, or an inline mapping such
+                                 as "{use_compressed_spikes: false}". They are passed to NEST as
+                                 they are. resolution, rng_seed, local_num_threads,
+                                 overwrite_files, print_time and data_path are the counterparts
+                                 of the model parameters sim_resolution, rng_seed, ...: each of
+                                 them can be set either here or in --params, not in both.
+    -v, --verbose                increase output
+    -h, --help                   print this text
+
+Inline mappings are read as YAML (which includes JSON). In the flow style, a space is needed
+after the colon: "{N_scaling:0.5}" is read as the single key "N_scaling:0.5".
 """
 
 import logging
+import os
 
 import pprint
 from pprint import pformat
 from docopt import docopt  # type: ignore
 
-from microcircuit.parameter_definitions import Parameters, example_params_file
+from microcircuit.parameter_definitions import (
+    Parameters,
+    example_params_file,
+    load_mapping,
+    merge_kernel_params,
+)
 from microcircuit.simulation import run
 
 log = logging.getLogger()
 logging.basicConfig(level=logging.INFO)
+
+
+def read_mapping(name, argument):
+    "Reads the mapping given as file or inline string on the command line, and logs what was read."
+
+    mapping = load_mapping(argument)
+    source = f"file {argument}" if os.path.isfile(argument) else "inline string"
+    log.info("Read %s from %s: %s", name, source, mapping)
+    return mapping
 
 
 def main():
@@ -60,18 +84,33 @@ def main():
         log.setLevel(logging.DEBUG)
     log.debug(pformat(args))
 
-    params_file = args["--params"] or example_params_file()
-    log.info("Reading parameter overrides from %s", params_file)
-    params = Parameters.from_yaml(params_file)
+    if args["--params"]:
+        params = Parameters.model_validate(read_mapping("parameters", args["--params"]))
+        explicit_params = None  # the keys given by the user
+    else:
+        params_file = example_params_file()
+        log.info("Reading parameter overrides from %s", params_file)
+        params = Parameters.from_yaml(params_file)
+        # the values of the packaged file are kept, but are not set by the user
+        explicit_params = set()
+
+    kernel_params = None
+    if args["--kernel_params"]:
+        kernel_params = read_mapping("kernel parameters", args["--kernel_params"])
 
     if args["run"]:
-        run(params)
+        run(params, kernel_params, explicit_params)
 
     if args["show_config"]:
+        params, nest_kernel_params = merge_kernel_params(params, kernel_params, explicit_params)
         print()
         print("Model parameters:")
         print("-----------------")
         pprint.pprint(params.model_dump())
+        print()
+        print("Kernel parameters passed to NEST in addition to the model parameters:")
+        print("---------------------------------------------------------------------")
+        pprint.pprint(nest_kernel_params)
         print()
 
 
