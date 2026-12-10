@@ -1101,9 +1101,13 @@ def test_merge_kernel_params_keeps_fields_not_counted_as_explicit():
 def test_merge_kernel_params_data_path_override(tmp_path):
     params = Parameters(N_scaling=0.5)
 
-    with pytest.warns(UserWarning, match="data_path"):
+    with pytest.warns(UserWarning, match="data_path") as record:
         merged, nest_params = merge_kernel_params(params, {"data_path": str(tmp_path / "out")})
 
+    # the paths are shown as plain strings, not as PosixPath(...)
+    message = str(record[0].message)
+    assert f"= '{tmp_path / 'out'}' overrides" in message
+    assert "PosixPath" not in message
     assert merged.data_path == tmp_path / "out"
     assert "data_path" not in nest_params
 

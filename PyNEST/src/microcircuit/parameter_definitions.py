@@ -145,8 +145,8 @@ def merge_kernel_params(
     nest_params = {k: v for k, v in kernel_params.items() if k not in KERNEL_PARAM_TO_FIELD}
 
     conflicts = [
-        f"'{field}' is set in --params ({getattr(params, field)!r}) and its kernel "
-        f"counterpart '{k}' is set in --kernel_params ({v!r})"
+        f"'{field}' is set in the model parameters ({getattr(params, field)!r}) and its kernel "
+        f"counterpart '{k}' in the kernel parameters ({v!r})"
         for k, v in overlapping.items()
         if (field := KERNEL_PARAM_TO_FIELD[k]) in explicit
     ]
@@ -154,8 +154,8 @@ def merge_kernel_params(
         raise ValueError(
             "Conflicting parameters: "
             + "; ".join(conflicts)
-            + ". A parameter can only be set once, either through --params or through "
-            "--kernel_params. Remove it from one of the two."
+            + ". A parameter can only be set once, either in the model parameters (--params) or "
+            "in the kernel parameters (--kernel_params). Remove it from one of the two."
         )
 
     if not overlapping:
@@ -176,6 +176,8 @@ def merge_kernel_params(
         field = KERNEL_PARAM_TO_FIELD[k]
         old, new = getattr(params, field), getattr(merged, field)
         if new != old:
+            if isinstance(new, Path):  # data_path: show 'run01', not PosixPath('run01')
+                old, new = str(old), str(new)
             warnings.warn(
                 f"kernel_params['{k}'] = {new!r} overrides the model parameter {field} = {old!r}.",
                 UserWarning,
