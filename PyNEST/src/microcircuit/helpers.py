@@ -32,6 +32,7 @@ import numpy as np
 from matplotlib.patches import Polygon
 import json
 import nest
+from ruamel.yaml import YAML
 
 if "DISPLAY" not in os.environ:
     import matplotlib
@@ -809,6 +810,62 @@ def json2dict(filename):
         dictionary = json.load(file)
 
     return dictionary
+
+
+#########################################################################
+
+
+def load_mapping(source: "dict | str | os.PathLike") -> dict:
+    """
+    Returns the mapping of names to values given by `source`: a dict, a YAML file, or an inline
+    YAML string. Used for the `--params` and `--kernel_params` options of the command line
+    interface.
+
+    Parameters:
+    -----------
+
+    source: dict, str or path-like
+        - dict: returned as a copy.
+        - path-like (e.g. `Path`): path to a YAML file. The file must exist.
+        - str: path to a YAML file if such a file exists, otherwise an inline mapping in YAML or
+          JSON syntax, e.g. "{'N_scaling': 0.5}" or '{"N_scaling": 0.5}'. Unquoted keys need a
+          space after the colon: "{N_scaling:0.5}" reads as the key "N_scaling:0.5".
+
+        An empty file or string (or one with only comments) yields an empty mapping.
+
+    Returns:
+    --------
+
+    dict
+        The mapping.
+    """
+
+    if isinstance(source, dict):
+        return dict(source)
+
+    # os.path.isfile() returns False for a string that cannot be a file name (e.g. a long
+    # inline mapping), whereas Path.is_file() raises an OSError for it.
+    from_file = isinstance(source, os.PathLike) or os.path.isfile(source)
+    if from_file:
+        with open(source, "r") as yaml_file:
+            loaded = YAML(typ="safe").load(yaml_file)
+    else:
+        loaded = YAML(typ="safe").load(source)
+
+    # An empty file or string (or one with only comments) parses as None.
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        if from_file:
+            raise TypeError(
+                f"{source}: expected a YAML mapping of names to values, "
+                f"got {type(loaded).__name__}."
+            )
+        raise TypeError(
+            f"{source!r} is neither an existing file nor a mapping of names to values "
+            f"(it reads as {type(loaded).__name__})."
+        )
+    return loaded
 
 
 #########################################################################

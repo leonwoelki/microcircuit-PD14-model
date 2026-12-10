@@ -34,7 +34,7 @@ import nest
 import numpy as np
 
 from microcircuit import helpers
-from microcircuit.parameter_definitions import Parameters, load_mapping, merge_kernel_params
+from microcircuit.parameter_definitions import Parameters, merge_kernel_params
 
 
 def _normal(mean, std):
@@ -146,10 +146,12 @@ class Model:
     def __init__(self, params, kernel_params=None, explicit_params=None):
 
         if not isinstance(params, Parameters):
-            params = Parameters.model_validate(load_mapping(params))
+            params = Parameters.model_validate(helpers.load_mapping(params))
 
         # kernel parameters as given by the user (stored with the metadata)
-        self.kernel_params = load_mapping(kernel_params) if kernel_params is not None else {}
+        self.kernel_params = (
+            helpers.load_mapping(kernel_params) if kernel_params is not None else {}
+        )
 
         # effective model parameters, and the kernel parameters that go to NEST
         self.params, self._nest_kernel_params = merge_kernel_params(

@@ -49,31 +49,21 @@ after the colon: "{N_scaling:0.5}" is read as the single key "N_scaling:0.5".
 """
 
 import logging
-import os
 
 import pprint
 from pprint import pformat
 from docopt import docopt  # type: ignore
 
+from microcircuit import helpers
 from microcircuit.parameter_definitions import (
     Parameters,
     example_params_file,
-    load_mapping,
     merge_kernel_params,
 )
 from microcircuit.simulation import run
 
 log = logging.getLogger()
 logging.basicConfig(level=logging.INFO)
-
-
-def read_mapping(name, argument):
-    "Reads the mapping given as file or inline string on the command line, and logs what was read."
-
-    mapping = load_mapping(argument)
-    source = f"file {argument}" if os.path.isfile(argument) else "inline string"
-    log.info("Read %s from %s: %s", name, source, mapping)
-    return mapping
 
 
 def main():
@@ -85,7 +75,9 @@ def main():
     log.debug(pformat(args))
 
     if args["--params"]:
-        params = Parameters.model_validate(read_mapping("parameters", args["--params"]))
+        overrides = helpers.load_mapping(args["--params"])
+        log.info("Parameter overrides from --params: %s", overrides)
+        params = Parameters.model_validate(overrides)
         explicit_params = None  # the keys given by the user
     else:
         params_file = example_params_file()
@@ -96,7 +88,8 @@ def main():
 
     kernel_params = None
     if args["--kernel_params"]:
-        kernel_params = read_mapping("kernel parameters", args["--kernel_params"])
+        kernel_params = helpers.load_mapping(args["--kernel_params"])
+        log.info("Kernel parameters from --kernel_params: %s", kernel_params)
 
     if args["run"]:
         run(params, kernel_params, explicit_params)
