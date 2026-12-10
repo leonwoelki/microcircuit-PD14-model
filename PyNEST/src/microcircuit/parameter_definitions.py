@@ -55,6 +55,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from ruamel.yaml import YAML
 
 import microcircuit.helpers as helpers
 
@@ -63,8 +64,8 @@ def _user_stacklevel() -> int:
     """
     Returns the `stacklevel` for `warnings.warn()` that attributes a warning raised in a
     validator to the first caller outside the microcircuit package and pydantic, i.e., to the
-    user code that constructed or modified the parameters, or that passed them to `Model` or
-    `run()`.
+    user code that constructed or modified the parameters, or that passed them to
+    `setup_kernel()` or `run()`.
     """
 
     package_dir = os.path.dirname(__file__) + os.sep
@@ -78,117 +79,6 @@ def _user_stacklevel() -> int:
         frame = frame.f_back
         level += 1
     return 1
-
-
-# NEST kernel parameters that have a counterpart among the model parameters, mapped to the name of
-# the `Parameters` field. `merge_kernel_params()` handles these keys, and `Model._setup_nest()`
-# passes the values of these fields to NEST, except `data_path` (see `merge_kernel_params()`).
-KERNEL_PARAM_TO_FIELD = {
-    "resolution": "sim_resolution",
-    "rng_seed": "rng_seed",
-    "local_num_threads": "local_num_threads",
-    "overwrite_files": "overwrite_files",
-    "print_time": "print_time",
-    "data_path": "data_path",
-}
-
-
-def merge_kernel_params(
-    params: "Parameters", kernel_params: "dict | None"
-) -> "tuple[Parameters, dict]":
-    """
-    Merges NEST kernel parameters into the model parameters.
-
-    A few kernel parameters have a model counterpart (`KERNEL_PARAM_TO_FIELD`). Each of these can
-    be set only once, either as model parameter or as kernel parameter:
-
-    - If the model parameter was set explicitly (it is in `params.model_fields_set`), the same
-      value or not, this is an error. All conflicts are reported in one `ValueError`.
-    - Otherwise the kernel value overrides the model parameter (with a warning if the value
-      differs from the current one). The model parameters are re-validated with the overrides,
-      so that all derived quantities agree with what NEST uses.
-
-    `data_path` is mapped to `Parameters.data_path` and is never passed to NEST: NEST would put
-    its `data_path` in front of the recorder labels, which already contain the full path.
-    `data_prefix` is rejected with a `ValueError` for the same reason. NEST accepts it, so without
-    this check the run would only fail when the recorders open their files.
-
-    No NEST call is made here. The remaining kernel parameters are not checked either; NEST
-    rejects unknown, read-only and ill-typed ones when they are set.
-
-    Parameters:
-    -----------
-
-    params: Parameters
-        Model parameters. Not modified.
-
-    kernel_params: dict or None
-        Kernel parameters as given by the user.
-
-    Returns:
-    --------
-
-    Parameters
-        Model parameters with the overlapping kernel parameters applied. `model_fields_set` is
-        that of `params` plus the overridden fields. `params` itself if nothing was overridden.
-
-    dict
-        The kernel parameters to pass to NEST, without the overlapping ones.
-    """
-
-    kernel_params = dict(kernel_params or {})
-
-    if "data_prefix" in kernel_params:
-        raise ValueError(
-            "kernel_params['data_prefix'] is not supported: NEST would put it in front of the "
-            "recorder labels, which already contain the full path of the data folder. Set the "
-            "folder with data_path instead."
-        )
-
-    overlapping = {k: v for k, v in kernel_params.items() if k in KERNEL_PARAM_TO_FIELD}
-    nest_params = {k: v for k, v in kernel_params.items() if k not in KERNEL_PARAM_TO_FIELD}
-
-    conflicts = [
-        f"'{field}' is set in the model parameters ({getattr(params, field)!r}) and its kernel "
-        f"counterpart '{k}' in the kernel parameters ({v!r})"
-        for k, v in overlapping.items()
-        if (field := KERNEL_PARAM_TO_FIELD[k]) in params.model_fields_set
-    ]
-    if conflicts:
-        raise ValueError(
-            "Conflicting parameters: "
-            + "; ".join(conflicts)
-            + ". A parameter can only be set once, either in the model parameters (--params) or "
-            "in the kernel parameters (--kernel_params). Remove it from one of the two."
-        )
-
-    if not overlapping:
-        return params, nest_params
-
-    overrides = {KERNEL_PARAM_TO_FIELD[k]: v for k, v in overlapping.items()}
-
-    # Re-validate from the fields set so far (not from model_dump(), whose computed fields are
-    # rejected as extra inputs). Warnings that validation already issued for these fields
-    # (e.g. for delay_cv) are not repeated.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        merged = Parameters.model_validate(
-            {**params.model_dump(include=params.model_fields_set), **overrides}
-        )
-
-    for k in overlapping:
-        field = KERNEL_PARAM_TO_FIELD[k]
-        old, new = getattr(params, field), getattr(merged, field)
-        if new != old:
-            if isinstance(new, Path):  # data_path: show 'run01', not PosixPath('run01')
-                old, new = str(old), str(new)
-            warnings.warn(
-                f"kernel_params['{k}'] = {new!r} overrides the model parameter {field} = {old!r}.",
-                UserWarning,
-                stacklevel=_user_stacklevel(),
-            )
-
-    return merged, nest_params
 
 
 class Parameters(BaseModel):
@@ -1379,8 +1269,19 @@ class Parameters(BaseModel):
             A new, validated instance.
         """
 
-        # Path() makes load_mapping() treat a string as a file name, never as an inline mapping.
-        return cls.model_validate({**helpers.load_mapping(Path(filename)), **overrides})
+        with open(filename, "r") as yaml_file:
+            loaded = YAML(typ="safe").load(yaml_file)
+
+        # A file with no active (uncommented) entries parses as None; that is a
+        # valid override file meaning "all defaults".
+        if loaded is None:
+            loaded = {}
+        if not isinstance(loaded, dict):
+            raise TypeError(
+                f"{filename}: expected a YAML mapping of parameter names to values, got {type(loaded).__name__}."
+            )
+
+        return cls.model_validate({**loaded, **overrides})
 
     def print(self) -> None:
         rich.print(self)
