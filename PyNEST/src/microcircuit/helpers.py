@@ -624,6 +624,10 @@ def get_recorder_files(path, label):
     ``spike_recorder-77170``; it then does not match files of recorders with longer node IDs
     such as ``spike_recorder-771701-0.dat``.
 
+    The files are sorted by node ID and virtual process as numbers, not as text: the evaluation
+    assigns the recorders to the populations in this order, and as text,
+    ``spike_recorder-10000`` would come before ``spike_recorder-9999``.
+
     Arguments
     ---------
     path:           str or pathlib.Path
@@ -638,7 +642,17 @@ def get_recorder_files(path, label):
                     Sorted list of file names
     """
 
-    return sorted(p.name for p in Path(path).glob(f"{label}-*.dat"))
+    # sort by the numeric parts between the label and ".dat" (node ID, VP);
+    # other names come after these, sorted as text
+    keyed_files = []
+    for name in (p.name for p in Path(path).glob(f"{label}-*.dat")):
+        parts = name[len(label) + 1 : -len(".dat")].split("-")
+        if all(part.isdigit() for part in parts):
+            keyed_files.append(((0, tuple(int(part) for part in parts)), name))
+        else:
+            keyed_files.append(((1, name), name))
+
+    return [name for _, name in sorted(keyed_files)]
 
 
 #########################################################################

@@ -267,6 +267,29 @@ def test_get_recorder_files_matches_nest_file_names(tmp_path):
     assert helpers.get_data_file_list(tmp_path, "spike_recorder-77170") == recorder_files
 
 
+def test_recorder_files_are_sorted_by_node_id(tmp_path):
+    """Recorder files are sorted by node ID and virtual process as numbers, not as text.
+
+    The evaluation assigns the recorders to the populations in this order. If the node IDs of the
+    recorders cross a power of ten, sorting as text would put ``spike_recorder-10000`` before
+    ``spike_recorder-9998`` and assign spikes to the wrong populations.
+    """
+
+    node_ids = range(9998, 10006)
+    vps = [0, 1, 2, 10]
+    expected = [f"spike_recorder-{node_id}-{vp}.dat" for node_id in node_ids for vp in vps]
+    for name in expected:
+        (tmp_path / name).write_text("")
+
+    assert helpers.get_recorder_files(tmp_path, "spike_recorder") == expected
+
+    with open(tmp_path / "population_nodeids.dat", "w") as f:
+        for i in range(len(node_ids)):
+            f.write(f"{10 * i + 1} {10 * i + 10}\n")
+    _, sd_names, _ = helpers._gather_metadata(tmp_path, "spike_recorder")
+    assert sd_names == [f"spike_recorder-{node_id}" for node_id in node_ids]
+
+
 def test_evaluation_ignores_files_kept_by_clean_up(tmp_path):
     """Files that the clean-up of recorder files leaves in place are not read in the evaluation.
 
