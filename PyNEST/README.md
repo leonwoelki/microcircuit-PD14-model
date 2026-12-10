@@ -1,9 +1,5 @@
 # PyNEST implementation
 
-> **Note:** this branch is the reference implementation of
-> [#102](https://github.com/INM-6/microcircuit-PD14-model/issues/102) (setting NEST kernel
-> parameters via `--kernel_params`). It is meant for reading and review and will not be merged.
-
 [![www.python.org](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org) 
 <a href="http://www.nest-simulator.org"> <img src="https://github.com/nest/nest-simulator/blob/master/doc/logos/nest-simulated.png" alt="NEST simulated" width="50"/></a> 
 
