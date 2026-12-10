@@ -134,6 +134,8 @@ class Model:
         Object containing all model parameters, or parameter overrides as a dict, the path of a
         YAML file or an inline YAML string (see `run()`). The instance is not modified: the
         effective parameters, i.e., including overlapping `kernel_params`, are in `Model.params`.
+        These count the overridden fields as set, so pass them on without the overlapping
+        `kernel_params` (e.g. to build a second model), or they conflict.
     kernel_params: dict, str or path-like, optional
         NEST kernel parameters, as dict, path of a YAML file or inline YAML string. Parameters
         that overlap with model parameters (`resolution`, `rng_seed`, `local_num_threads`,

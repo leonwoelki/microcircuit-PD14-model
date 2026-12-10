@@ -196,7 +196,7 @@ timers = microcircuit.run(
 )
 ```
 
-`Model(params, kernel_params)` takes the same arguments. The `Parameters` instance passed in is not modified; the effective parameters are in `model.params`.
+`Model(params, kernel_params)` takes the same arguments. The `Parameters` instance passed in is not modified; the effective parameters are in `model.params`. They already contain the overlapping kernel parameters and count them as set, so to reuse them, e.g. for a second run, pass them without those kernel parameters; otherwise they conflict.
 
 Two metadata files are stored in the data folder next to `params.json` (the effective model parameters): `kernel_params.json` with the kernel parameters exactly as given, and `kernel_status.json` with `nest.GetKernelStatus()` after the kernel setup, i.e., including NEST defaults. (Its `data_path` entry is NEST's default; the folder in use is `data_path` in `params.json`.)
 
