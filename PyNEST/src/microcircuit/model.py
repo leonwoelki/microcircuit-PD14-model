@@ -34,7 +34,11 @@ import nest
 import numpy as np
 
 from microcircuit import helpers
-from microcircuit.parameter_definitions import Parameters, merge_kernel_params
+from microcircuit.parameter_definitions import (
+    KERNEL_PARAM_TO_FIELD,
+    Parameters,
+    merge_kernel_params,
+)
 
 
 def _normal(mean, std):
@@ -331,20 +335,20 @@ class Model:
 
         nest.ResetKernel()
 
-        kernel_status = {
-            "local_num_threads": self.params.local_num_threads,
-            "resolution": self.params.sim_resolution,
-            "rng_seed": self.params.rng_seed,
-            "overwrite_files": self.params.overwrite_files,
-            "print_time": self.params.print_time,
-            **self._nest_kernel_params,
+        # the model parameters with a kernel counterpart (data_path is not passed to NEST, see
+        # merge_kernel_params()), and the remaining user-supplied kernel parameters
+        kernel_settings = {
+            name: getattr(self.params, field)
+            for name, field in KERNEL_PARAM_TO_FIELD.items()
+            if name != "data_path"
         }
+        kernel_settings.update(self._nest_kernel_params)
 
         try:
-            nest.set(**kernel_status)
+            nest.set(**kernel_settings)
         except (ValueError, nest.NESTError) as err:
             raise ValueError(
-                f"NEST rejected the kernel parameters {sorted(kernel_status)} "
+                f"NEST rejected the kernel parameters {sorted(kernel_settings)} "
                 f"(user-supplied kernel_params: {sorted(self._nest_kernel_params)}): {err}"
             ) from err
 

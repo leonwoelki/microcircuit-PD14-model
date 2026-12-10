@@ -81,8 +81,8 @@ def _user_stacklevel() -> int:
 
 
 # NEST kernel parameters that have a counterpart among the model parameters, mapped to the name of
-# the `Parameters` field. `merge_kernel_params()` handles these keys; `data_path` is not a NEST
-# parameter in this context (see there).
+# the `Parameters` field. `merge_kernel_params()` handles these keys, and `Model._setup_nest()`
+# passes the values of these fields to NEST, except `data_path` (see `merge_kernel_params()`).
 KERNEL_PARAM_TO_FIELD = {
     "resolution": "sim_resolution",
     "rng_seed": "rng_seed",
