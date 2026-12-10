@@ -37,10 +37,12 @@ Options:
                                  which scales the network down to 20 %.
     -k ARG, --kernel_params ARG  NEST kernel parameters: a YAML file, or an inline mapping such
                                  as "{use_compressed_spikes: false}". They are passed to NEST as
-                                 they are. resolution, rng_seed, local_num_threads,
-                                 overwrite_files, print_time and data_path are the counterparts
-                                 of the model parameters sim_resolution, rng_seed, ...: each of
-                                 them can be set either here or in --params, not in both.
+                                 they are, except data_path: it sets the model's data folder
+                                 (where recorders and metadata write) and is not passed to NEST.
+                                 resolution, rng_seed, local_num_threads, overwrite_files,
+                                 print_time and data_path are the counterparts of the model
+                                 parameters sim_resolution, rng_seed, ...: each of them can be
+                                 set either here or in --params, not in both.
     -v, --verbose                increase output
     -h, --help                   print this text
 
