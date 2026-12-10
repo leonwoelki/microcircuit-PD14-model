@@ -39,6 +39,7 @@ Options:
                                  as "{use_compressed_spikes: false}". They are passed to NEST as
                                  they are, except data_path: it sets the model's data folder
                                  (where recorders and metadata write) and is not passed to NEST.
+                                 data_prefix is not supported.
                                  resolution, rng_seed, local_num_threads, overwrite_files,
                                  print_time and data_path are the counterparts of the model
                                  parameters sim_resolution, rng_seed, ...: each of them can be

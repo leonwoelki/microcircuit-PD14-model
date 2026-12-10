@@ -110,6 +110,8 @@ def merge_kernel_params(
 
     `data_path` is mapped to `Parameters.data_path` and is never passed to NEST: NEST would put
     its `data_path` in front of the recorder labels, which already contain the full path.
+    `data_prefix` is rejected with a `ValueError` for the same reason. NEST accepts it, so without
+    this check the run would only fail when the recorders open their files.
 
     No NEST call is made here. The remaining kernel parameters are not checked either; NEST
     rejects unknown, read-only and ill-typed ones when they are set.
@@ -139,6 +141,13 @@ def merge_kernel_params(
     """
 
     kernel_params = dict(kernel_params or {})
+
+    if "data_prefix" in kernel_params:
+        raise ValueError(
+            "kernel_params['data_prefix'] is not supported: NEST would put it in front of the "
+            "recorder labels, which already contain the full path of the data folder. Set the "
+            "folder with data_path instead."
+        )
     explicit = params.model_fields_set if explicit is None else set(explicit)
 
     overlapping = {k: v for k, v in kernel_params.items() if k in KERNEL_PARAM_TO_FIELD}

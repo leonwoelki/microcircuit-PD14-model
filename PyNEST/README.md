@@ -181,7 +181,7 @@ Each of these can be set either in `--params` or in `--kernel_params`, not in bo
 - If the model parameter was set explicitly, i.e., it is a key of the `--params` mapping (or in `Parameters.model_fields_set`), giving the kernel counterpart as well is a `ValueError`, even if the values are equal. All conflicts are reported at once. Without `--params`, no model parameter counts as set, although the packaged example file is used.
 - Otherwise the kernel value overrides the model parameter. This happens before the model is built, through validation of the parameters, so all derived quantities and the stored metadata agree with what NEST uses. A warning names the parameter and the old and new values if they differ.
 
-`data_path` is handled by the model and never passed to NEST: it sets `Parameters.data_path`, where the recorders write their data (through their labels) and the metadata is stored. If NEST's `data_path` were set as well, NEST would put it in front of the recorder labels and the output could end up in an unexpected folder.
+`data_path` is handled by the model and never passed to NEST: it sets `Parameters.data_path`, where the recorders write their data (through their labels) and the metadata is stored. If NEST's `data_path` were set as well, NEST would put it in front of the recorder labels and the output could end up in an unexpected folder. For the same reason, NEST's `data_prefix` is not supported and is rejected with an error.
 
 `show_config` prints the effective model parameters and the kernel parameters that are passed to NEST, without setting up NEST.
 

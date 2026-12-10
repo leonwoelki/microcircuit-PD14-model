@@ -1117,3 +1117,10 @@ def test_merge_kernel_params_data_path_conflict(tmp_path):
 
     with pytest.raises(ValueError, match="data_path"):
         merge_kernel_params(params, {"data_path": str(tmp_path / "a")})
+
+
+def test_merge_kernel_params_rejects_data_prefix():
+    """NEST accepts data_prefix but puts it in front of the recorder labels (full paths)."""
+
+    with pytest.raises(ValueError, match="data_prefix"):
+        merge_kernel_params(Parameters(), {"data_prefix": "pre_", "use_compressed_spikes": False})
