@@ -16,7 +16,6 @@ import nest
 import numpy as np
 
 ## import model implementation
-from microcircuit.kernel import setup_kernel
 from microcircuit.model import Model
 
 ## import parameter class
@@ -42,9 +41,8 @@ def main():
     ## start timer
     time_start = time.time()
 
-    ## set up the NEST kernel, then create instance of the model
-    ## (without kernel parameters, setup_kernel() returns params unchanged)
-    model = Model(setup_kernel(params))
+    ## create instance of the model
+    model = Model(params)
     time_network = time.time()
 
     ## create all nodes (neurons, devices)

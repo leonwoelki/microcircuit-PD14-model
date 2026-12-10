@@ -27,6 +27,5 @@ PyNEST implementation of the cortical microcircuit model of Potjans & Diesmann (
 
 __version__ = "1.1-dev.1"
 
-from microcircuit.kernel import setup_kernel
 from microcircuit.model import Model
 from microcircuit.simulation import run

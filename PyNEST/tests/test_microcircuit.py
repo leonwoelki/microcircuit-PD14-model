@@ -20,7 +20,6 @@ import pytest
 
 ## import model implementation
 import microcircuit
-from microcircuit.kernel import setup_kernel
 from microcircuit.model import Model
 
 ## import parameter definitions
@@ -52,7 +51,7 @@ def test_simulation():
     def run_simulation():
 
         ## create instance of the model
-        model = Model(setup_kernel(params))
+        model = Model(params)
 
         ## create all nodes (neurons, devices)
         model.create_nodes()
@@ -94,7 +93,7 @@ def run_and_evaluate(data_path, rec_dev, scaling):
         print_time=False,
     )
 
-    model = Model(setup_kernel(params))
+    model = Model(params)
     model.create_nodes()
     model.connect()
     model.simulate(params.t_sim)
@@ -125,7 +124,7 @@ def test_nested_data_path_is_created(tmp_path):
     """Missing parent directories of `data_path` are created."""
 
     data_path = tmp_path / "parent" / "data"
-    Model(setup_kernel(Parameters(data_path=data_path, print_time=False)))
+    Model(Parameters(data_path=data_path, print_time=False))
 
     assert data_path.is_dir()
 
@@ -153,7 +152,7 @@ def test_connect_with_zero_cv(tmp_path, cv_field, delay_distribution):
         **{cv_field: 0.0},
     )
 
-    model = Model(setup_kernel(params))
+    model = Model(params)
     model.create_nodes()
     model.connect()
 
@@ -189,7 +188,7 @@ def test_create_with_zero_V0_std(tmp_path, V0_params):
         **V0_params,
     )
 
-    model = Model(setup_kernel(params))
+    model = Model(params)
     model.create_nodes()
 
     for pop in model.pops:
@@ -211,15 +210,7 @@ def test_run_from_yaml(tmp_path):
 
     timers = microcircuit.run(params_file)
 
-    for phase in [
-        "initialize",
-        "create",
-        "connect",
-        "presimulate",
-        "simulate",
-        "evaluate",
-        "total",
-    ]:
+    for phase in ["initialize", "create", "connect", "presimulate", "simulate", "evaluate", "total"]:
         assert timers[phase] >= 0.0
     assert timers["real_time_factor"] > 0.0
     assert timers["memory"] > 0.0
@@ -256,7 +247,7 @@ def delay_params(tmp_path, delay_distribution, **kwargs):
 
 
 def connected_model(params):
-    model = Model(setup_kernel(params))
+    model = Model(params)
     model.create_nodes()
     model.connect()
     return model

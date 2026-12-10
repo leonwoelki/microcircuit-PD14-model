@@ -30,12 +30,13 @@ and user scripts (`microcircuit.run("params.yaml")`).
 
 import os
 import time
+from pathlib import Path
 
 import nest
 import numpy as np
 import psutil
 
-from microcircuit.kernel import setup_kernel, store_kernel_metadata
+from microcircuit import helpers
 from microcircuit.model import Model
 from microcircuit.parameter_definitions import Parameters
 
@@ -55,8 +56,8 @@ def run(
         (see `Parameters.from_yaml()`).
 
     kernel_params: dict, str or path-like, optional
-        NEST kernel parameters: a dict, or the path of a YAML file. See `setup_kernel()` for how
-        they combine with `params`. The kernel parameters as given and the resulting kernel
+        NEST kernel parameters: a dict, or the path of a YAML file. See `Model.setup_nest()` for
+        how they combine with `params`. The kernel parameters as given and the resulting kernel
         status are stored in the data folder (`kernel_params.json`, `kernel_status.json`).
 
     Returns:
@@ -72,13 +73,15 @@ def run(
 
     if not isinstance(params, Parameters):
         params = Parameters.from_yaml(params)
+    if kernel_params is not None and not isinstance(kernel_params, dict):
+        # Path(): in Python, a string is a file name, never an inline mapping (that is for the CLI)
+        kernel_params = helpers.load_mapping(Path(kernel_params))
 
     time_start = time.time()
+    model = Model(params, kernel_params)
 
     # effective parameters: kernel_params may replace kernel-related model parameters
-    params = setup_kernel(params, kernel_params)
-    model = Model(params)
-    store_kernel_metadata(params, kernel_params)
+    params = model.params
 
     ###############################################################################
     # Initialize the network with simulation, network and stimulation parameters,

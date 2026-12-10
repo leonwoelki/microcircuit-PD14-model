@@ -64,8 +64,8 @@ def _user_stacklevel() -> int:
     """
     Returns the `stacklevel` for `warnings.warn()` that attributes a warning raised in a
     validator to the first caller outside the microcircuit package and pydantic, i.e., to the
-    user code that constructed or modified the parameters, or that passed them to
-    `setup_kernel()` or `run()`.
+    user code that constructed or modified the parameters, or that passed them to `Model` or
+    `run()`.
     """
 
     package_dir = os.path.dirname(__file__) + os.sep

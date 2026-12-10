@@ -29,12 +29,27 @@ Main file of the microcircuit defining the ``Model`` class with functions to bui
 
 import os
 import warnings
+from pathlib import Path
 
 import nest
 import numpy as np
 
 from microcircuit import helpers
-from microcircuit.kernel import check_kernel
+from microcircuit.parameter_definitions import Parameters, _user_stacklevel
+
+# NEST kernel parameters that have a counterpart among the model parameters, mapped to the name of
+# the `Parameters` field. `Model.setup_nest()` passes these fields to NEST and reads them back.
+KERNEL_PARAM_TO_FIELD = {
+    "resolution": "sim_resolution",
+    "rng_seed": "rng_seed",
+    "local_num_threads": "local_num_threads",
+    "overwrite_files": "overwrite_files",
+    "print_time": "print_time",
+}
+
+# The kernel parameters that can be set either in the model parameters or in `kernel_params`, but
+# not in both. `data_path` is one of them, but it is not passed to NEST (see `Model.setup_nest()`).
+OVERLAPPING_KERNEL_PARAMS = {**KERNEL_PARAM_TO_FIELD, "data_path": "data_path"}
 
 
 def _normal(mean, std):
@@ -113,6 +128,44 @@ def _delay_distribution(distribution, mean, cv):
     return nest.random.exponential(**params)
 
 
+def _check_kernel_params(params, kernel_params):
+    """
+    Returns `kernel_params` as a new dict. Raises a TypeError if it is no dict, and a ValueError
+    for `data_prefix` and for parameters set both in `params` and in `kernel_params`.
+    """
+
+    if kernel_params is None:
+        return {}
+    if not isinstance(kernel_params, dict):
+        raise TypeError(
+            f"kernel_params must be a dict, not {type(kernel_params).__name__}. To read them from "
+            "a YAML file, use run() or helpers.load_mapping()."
+        )
+
+    if "data_prefix" in kernel_params:
+        raise ValueError(
+            "kernel_params['data_prefix'] is not supported: NEST would put it in front of the "
+            "recorder labels, which already contain the full path of the data folder. Set the "
+            "folder with data_path instead."
+        )
+
+    conflicts = [
+        f"'{field}' is set in the model parameters ({getattr(params, field)!r}) and its kernel "
+        f"counterpart '{name}' in the kernel parameters ({value!r})"
+        for name, value in kernel_params.items()
+        if (field := OVERLAPPING_KERNEL_PARAMS.get(name)) in params.model_fields_set
+    ]
+    if conflicts:
+        raise ValueError(
+            "Conflicting parameters: "
+            + "; ".join(conflicts)
+            + ". A parameter can only be set once, either in the model parameters (--params) or "
+            "in the kernel parameters (--kernel_params). Remove it from one of the two."
+        )
+
+    return dict(kernel_params)
+
+
 class Model:
     """
     Model class for the microcircuit.
@@ -121,27 +174,30 @@ class Model:
     (see: `parameter_definitions.py`), as well as with functions to create and connect the network, to simulate the model,
     and to evaluate the resulting spike data.
 
-    The NEST kernel must be set up for `params` before, with `setup_kernel()` (see `kernel.py`):
-
-        params = setup_kernel(params)
-        model = Model(params)
-
-    Instantiating a Model object checks this; all derived parameters are available as computed
-    fields on `params`.
+    Instantiating a Model object initializes the NEST kernel (see `setup_nest()`);
+    all derived parameters are available as computed fields on `params`.
 
     Parameters
     ----------
     params: Parameters
-        Object containing all model parameters, as returned by `setup_kernel()`.
+        Object containing all model parameters. Not modified: if `kernel_params` replace some of
+        them, the effective parameters are in `Model.params`.
+    kernel_params: dict, optional
+        NEST kernel parameters (see `setup_nest()`). To read them from a YAML file, use `run()`
+        or `helpers.load_mapping()`.
     """
 
-    def __init__(self, params):
+    def __init__(self, params, kernel_params=None):
 
-        self.params = params
+        # initialize the NEST kernel first, so that invalid kernel parameters fail before the
+        # data directory is created; data_path may come from kernel_params
+        self.params = self.setup_nest(params, kernel_params)
 
-        # the NEST kernel is set up by setup_kernel(), not here: check that it was, so that a
-        # forgotten call does not silently simulate with NEST's defaults
-        check_kernel(params)
+        # kernel parameters as given by the user (stored with the metadata)
+        self.kernel_params = dict(kernel_params or {})
+
+        # snapshot of the effective kernel configuration, including NEST's defaults
+        self.kernel_status = nest.GetKernelStatus()
 
         self._create_data_directory()
 
@@ -178,7 +234,7 @@ class Model:
         nest.Cleanup()
 
     def store_metadata(self):
-        """Stores parameters, node ids and package versions in the data directory."""
+        """Stores parameters, kernel parameters, node ids and package versions in the data directory."""
 
         if not self.params.store_metadata or nest.Rank() != 0:
             return
@@ -193,6 +249,11 @@ class Model:
 
         # parameters (primary + derived, in one snapshot)
         helpers.dict2json(self.params.model_dump(), self.params.data_path / "params.json")
+
+        # kernel parameters as given by the user, and the effective kernel configuration (its
+        # data_path entry is NEST's default; the data folder in use is params.data_path)
+        helpers.dict2json(self.kernel_params, self.params.data_path / "kernel_params.json")
+        helpers.dict2json(self.kernel_status, self.params.data_path / "kernel_status.json")
 
         # nodes (populations, readout neurons, recording/stimulus devices)
         nodes = {}
@@ -294,6 +355,99 @@ class Model:
 
         print(" ".join(parts))
         print()
+
+    @staticmethod
+    def setup_nest(params: Parameters, kernel_params: "dict | None" = None) -> Parameters:
+        """Initializes the NEST kernel.
+
+        Resets the NEST kernel and passes the kernel-related model parameters
+        (`KERNEL_PARAM_TO_FIELD`) and the NEST kernel parameters `kernel_params` to it, in one call
+        of `nest.set()`: NEST needs some of them together (`tics_per_ms` with `resolution`), and
+        `total_num_virtual_procs` set in a later call would silently change the number of threads.
+        So the values must be consistent with each other. NEST checks the kernel parameters: it
+        rejects unknown and read-only ones and wrong types.
+
+        Each parameter in `OVERLAPPING_KERNEL_PARAMS` can be set only once, either in `params` or
+        in `kernel_params`:
+
+        - If the model parameter was set explicitly (it is in `params.model_fields_set`), giving it
+          in `kernel_params` as well is a `ValueError`, even with the same value. All conflicts
+          are reported at once, before the kernel is touched.
+        - Otherwise the kernel value is used. It is read back from NEST into the returned model
+          parameters, with a warning if it differs from the model value.
+
+        `data_path` is the model's data folder, where the recorders write (through their labels)
+        and the metadata is stored. It is taken from `kernel_params` into the returned model
+        parameters and never passed to NEST, because NEST would put its `data_path` in front of
+        the recorder labels, which already hold the full path. `data_prefix` is rejected for the
+        same reason.
+
+        `Model()` calls this method. Call it directly only to get the effective parameters
+        without building a model (e.g. `microcircuit show_config`).
+
+        Parameters
+        ----------
+        params: Parameters
+            Model parameters. Not modified.
+        kernel_params: dict, optional
+            NEST kernel parameters.
+
+        Returns
+        -------
+        Parameters
+            The effective model parameters, i.e., with the values NEST uses. `params` itself if
+            `kernel_params` change none of them, otherwise a new, validated instance whose
+            `model_fields_set` also contains the changed fields.
+        """
+
+        kernel_params = _check_kernel_params(params, kernel_params)
+
+        settings = {name: getattr(params, field) for name, field in KERNEL_PARAM_TO_FIELD.items()}
+        settings.update({k: v for k, v in kernel_params.items() if k != "data_path"})
+
+        nest.ResetKernel()
+        try:
+            nest.set(**settings)
+        except (ValueError, TypeError, nest.NESTError) as err:
+            raise ValueError(
+                f"NEST rejected the kernel parameters {sorted(settings)} "
+                f"(kernel_params: {sorted(kernel_params)}): {err}"
+            ) from err
+
+        helpers.message(f"RNG seed: {nest.rng_seed}")
+        helpers.message(f"Total number of virtual processes: {nest.total_num_virtual_procs}")
+
+        # the values NEST uses, and the data folder
+        used = {field: nest.GetKernelStatus(name) for name, field in KERNEL_PARAM_TO_FIELD.items()}
+        if "data_path" in kernel_params:
+            used["data_path"] = Path(kernel_params["data_path"])
+        changed = {field: value for field, value in used.items() if value != getattr(params, field)}
+
+        if not changed:
+            return params
+
+        # Re-validate from the fields set so far (not from model_dump(), whose computed fields are
+        # rejected as extra inputs). Warnings that validation already issued for these fields (e.g.
+        # for delay_cv) are not repeated.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            effective = Parameters.model_validate(
+                {**params.model_dump(include=params.model_fields_set), **changed}
+            )
+
+        field_to_kernel_param = {field: name for name, field in OVERLAPPING_KERNEL_PARAMS.items()}
+        for field in changed:
+            name = field_to_kernel_param[field]
+            old, new = getattr(params, field), getattr(effective, field)
+            if isinstance(new, Path):  # data_path: show 'run01', not PosixPath('run01')
+                old, new = str(old), str(new)
+            warnings.warn(
+                f"kernel_params['{name}'] = {new!r} overrides the model parameter {field} = {old!r}.",
+                UserWarning,
+                stacklevel=_user_stacklevel(),
+            )
+
+        return effective
 
     def _create_neuronal_populations(self):
         """Creates the neuronal populations.

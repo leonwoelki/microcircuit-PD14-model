@@ -58,7 +58,7 @@ from pprint import pformat
 from docopt import docopt  # type: ignore
 
 from microcircuit import helpers
-from microcircuit.kernel import OVERLAPPING_KERNEL_PARAMS, setup_kernel
+from microcircuit.model import OVERLAPPING_KERNEL_PARAMS, Model
 from microcircuit.parameter_definitions import Parameters, example_params_file
 from microcircuit.simulation import run
 
@@ -99,7 +99,7 @@ def main():
 
     if args["show_config"]:
         # sets up the NEST kernel (which checks the kernel parameters), but builds nothing
-        params = setup_kernel(params, kernel_params)
+        params = Model.setup_nest(params, kernel_params)
         # the overlapping ones are part of the model parameters printed above
         nest_kernel_params = {
             k: v for k, v in kernel_params.items() if k not in OVERLAPPING_KERNEL_PARAMS
