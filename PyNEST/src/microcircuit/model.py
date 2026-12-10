@@ -34,11 +34,7 @@ import nest
 import numpy as np
 
 from microcircuit import helpers
-from microcircuit.parameter_definitions import (
-    KERNEL_PARAM_TO_FIELD,
-    Parameters,
-    merge_kernel_params,
-)
+from microcircuit.kernel import check_kernel
 
 
 def _normal(mean, std):
@@ -125,43 +121,27 @@ class Model:
     (see: `parameter_definitions.py`), as well as with functions to create and connect the network, to simulate the model,
     and to evaluate the resulting spike data.
 
-    Instantiating a Model object initializes the NEST kernel;
-    all derived parameters are available as computed fields on `params`.
+    The NEST kernel must be set up for `params` before, with `setup_kernel()` (see `kernel.py`):
+
+        params = setup_kernel(params)
+        model = Model(params)
+
+    Instantiating a Model object checks this; all derived parameters are available as computed
+    fields on `params`.
 
     Parameters
     ----------
-    params: Parameters, dict, str or path-like
-        Object containing all model parameters, or parameter overrides as a dict, the path of a
-        YAML file or an inline YAML string (see `run()`). The instance is not modified: the
-        effective parameters, i.e., including overlapping `kernel_params`, are in `Model.params`.
-        These count the overridden fields as set, so pass them on without the overlapping
-        `kernel_params` (e.g. to build a second model), or they conflict.
-    kernel_params: dict, str or path-like, optional
-        NEST kernel parameters, as dict, path of a YAML file or inline YAML string. Parameters
-        that overlap with model parameters (`resolution`, `rng_seed`, `local_num_threads`,
-        `overwrite_files`, `print_time`, `data_path`) can be set either here or in `params`,
-        not in both (see `merge_kernel_params()`). All others are passed to NEST as they are.
-        Together with the model parameters they are set in a single call to `nest.set()`, so that
-        they must be consistent with each other, e.g. `total_num_virtual_procs` must equal
-        `local_num_threads` times the number of MPI processes.
+    params: Parameters
+        Object containing all model parameters, as returned by `setup_kernel()`.
     """
 
-    def __init__(self, params, kernel_params=None):
+    def __init__(self, params):
 
-        if not isinstance(params, Parameters):
-            params = Parameters.model_validate(helpers.load_mapping(params))
+        self.params = params
 
-        # kernel parameters as given by the user (stored with the metadata)
-        self.kernel_params = (
-            helpers.load_mapping(kernel_params) if kernel_params is not None else {}
-        )
-
-        # effective model parameters, and the kernel parameters that go to NEST
-        self.params, self._nest_kernel_params = merge_kernel_params(params, self.kernel_params)
-
-        # initialize the NEST kernel first, so that invalid kernel parameters fail before
-        # anything is created
-        self._setup_nest()
+        # the NEST kernel is set up by setup_kernel(), not here: check that it was, so that a
+        # forgotten call does not silently simulate with NEST's defaults
+        check_kernel(params)
 
         self._create_data_directory()
 
@@ -198,7 +178,7 @@ class Model:
         nest.Cleanup()
 
     def store_metadata(self):
-        """Stores parameters, kernel parameters, node ids and package versions in the data directory."""
+        """Stores parameters, node ids and package versions in the data directory."""
 
         if not self.params.store_metadata or nest.Rank() != 0:
             return
@@ -213,10 +193,6 @@ class Model:
 
         # parameters (primary + derived, in one snapshot)
         helpers.dict2json(self.params.model_dump(), self.params.data_path / "params.json")
-
-        # kernel parameters as given by the user, and the effective kernel configuration
-        helpers.dict2json(self.kernel_params, self.params.data_path / "kernel_params.json")
-        helpers.dict2json(self.kernel_status, self.params.data_path / "kernel_status.json")
 
         # nodes (populations, readout neurons, recording/stimulus devices)
         nodes = {}
@@ -318,42 +294,6 @@ class Model:
 
         print(" ".join(parts))
         print()
-
-    def _setup_nest(self):
-        """Initializes the NEST kernel.
-
-        Reset the NEST kernel and pass the kernel-related model parameters and the user-supplied
-        kernel parameters to it.
-
-        All parameters are set in one call. NEST requires some of them together (`tics_per_ms`
-        with `resolution`), and setting `total_num_virtual_procs` in a later call would silently
-        change the number of threads set before.
-        """
-
-        nest.ResetKernel()
-
-        # the model parameters with a kernel counterpart (data_path is not passed to NEST, see
-        # merge_kernel_params()), and the remaining user-supplied kernel parameters
-        kernel_settings = {
-            name: getattr(self.params, field)
-            for name, field in KERNEL_PARAM_TO_FIELD.items()
-            if name != "data_path"
-        }
-        kernel_settings.update(self._nest_kernel_params)
-
-        try:
-            nest.set(**kernel_settings)
-        except (ValueError, nest.NESTError) as err:
-            raise ValueError(
-                f"NEST rejected the kernel parameters {sorted(kernel_settings)} "
-                f"(user-supplied kernel_params: {sorted(self._nest_kernel_params)}): {err}"
-            ) from err
-
-        # snapshot of the effective kernel configuration, including NEST defaults
-        self.kernel_status = nest.GetKernelStatus()
-
-        helpers.message(f"RNG seed: {nest.rng_seed}")
-        helpers.message(f"Total number of virtual processes: {nest.total_num_virtual_procs}")
 
     def _create_neuronal_populations(self):
         """Creates the neuronal populations.

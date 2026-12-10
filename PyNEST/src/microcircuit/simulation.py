@@ -35,12 +35,13 @@ import nest
 import numpy as np
 import psutil
 
+from microcircuit.kernel import setup_kernel, store_kernel_metadata
 from microcircuit.model import Model
 from microcircuit.parameter_definitions import Parameters
 
 
 def run(
-    params: "Parameters | dict | str | os.PathLike",
+    params: "Parameters | str | os.PathLike",
     kernel_params: "dict | str | os.PathLike | None" = None,
 ) -> dict:
     """
@@ -49,14 +50,14 @@ def run(
     Parameters:
     -----------
 
-    params: Parameters, dict, str or path-like
-        A `Parameters` instance, or parameter overrides as a dict, the path of a YAML file (see
-        `Parameters.from_yaml()`) or an inline YAML string (see `helpers.load_mapping()`). A string
-        that is neither an existing file nor a mapping raises a `FileNotFoundError`.
+    params: Parameters, str or path-like
+        A `Parameters` instance, or the path of a YAML file with parameter overrides
+        (see `Parameters.from_yaml()`).
 
     kernel_params: dict, str or path-like, optional
-        NEST kernel parameters: a dict, the path of a YAML file or an inline YAML string. See
-        `Model` and `merge_kernel_params()` for how they combine with `params`.
+        NEST kernel parameters: a dict, or the path of a YAML file. See `setup_kernel()` for how
+        they combine with `params`. The kernel parameters as given and the resulting kernel
+        status are stored in the data folder (`kernel_params.json`, `kernel_status.json`).
 
     Returns:
     --------
@@ -69,11 +70,15 @@ def run(
         (`memory`).
     """
 
-    time_start = time.time()
-    model = Model(params, kernel_params)
+    if not isinstance(params, Parameters):
+        params = Parameters.from_yaml(params)
 
-    # effective parameters, i.e. including overlapping kernel parameters
-    params = model.params
+    time_start = time.time()
+
+    # effective parameters: kernel_params may replace kernel-related model parameters
+    params = setup_kernel(params, kernel_params)
+    model = Model(params)
+    store_kernel_metadata(params, kernel_params)
 
     ###############################################################################
     # Initialize the network with simulation, network and stimulation parameters,

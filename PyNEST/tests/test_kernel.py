@@ -11,13 +11,16 @@ Tests of the NEST kernel setup (kernel.py): model parameters with a kernel count
 user-supplied NEST kernel parameters.
 """
 
+import json
 import warnings
 from pathlib import Path
 
 import nest
 import pytest
 
-from microcircuit.kernel import setup_kernel
+import microcircuit
+from microcircuit.kernel import setup_kernel, store_kernel_metadata
+from microcircuit.model import Model
 from microcircuit.parameter_definitions import Parameters
 
 
@@ -267,3 +270,107 @@ def test_data_path_from_yaml_file_is_a_path(tmp_path):
         effective = setup_kernel(Parameters(print_time=False), kernel_file)
 
     assert effective.data_path == Path(tmp_path / "out")
+
+
+###############################################################################
+## Model checks the kernel setup
+
+
+def test_model_without_setup_kernel_is_an_error(tmp_path):
+    """Without setup_kernel(), NEST would silently run with its defaults (e.g. 1 thread)."""
+
+    nest.ResetKernel()
+
+    with pytest.raises(RuntimeError, match="setup_kernel"):
+        Model(tiny_params(tmp_path / "data"))
+
+    assert not (tmp_path / "data").exists()
+
+
+def test_model_with_parameters_changed_after_setup_is_an_error(tmp_path):
+    params = setup_kernel(tiny_params(tmp_path))
+    params.rng_seed = 1
+
+    with pytest.raises(RuntimeError, match="rng_seed = 55 .model parameter rng_seed = 1."):
+        Model(params)
+
+
+def test_second_model_without_setup_kernel_is_an_error(tmp_path):
+    """A second network must not be added to the first one in the same kernel."""
+
+    params = setup_kernel(tiny_params(tmp_path))
+    Model(params).create_nodes()
+
+    with pytest.raises(RuntimeError, match="already contains"):
+        Model(params)
+
+    Model(setup_kernel(params))  # fine after a new setup
+
+
+###############################################################################
+## metadata and run()
+
+
+def test_kernel_metadata_is_stored(tmp_path):
+    """kernel_params.json holds the kernel parameters as given, kernel_status.json the NEST status."""
+
+    kernel_params = {"rng_seed": 7, "use_compressed_spikes": False, "tics_per_ms": 2000}
+
+    with pytest.warns(UserWarning, match="rng_seed"):
+        params = setup_kernel(tiny_params(tmp_path), kernel_params)
+    model = Model(params)
+    store_kernel_metadata(params, kernel_params)
+    model.create_nodes()
+    model.connect()
+    model.simulate(params.t_sim)
+
+    assert json.loads((tmp_path / "kernel_params.json").read_text()) == kernel_params
+
+    kernel_status = json.loads((tmp_path / "kernel_status.json").read_text())
+    assert kernel_status["rng_seed"] == 7
+    assert kernel_status["use_compressed_spikes"] is False
+    assert kernel_status["tics_per_ms"] == 2000.0
+    assert "total_num_virtual_procs" in kernel_status  # NEST's defaults are included
+    assert kernel_status["biological_time"] == 0.0  # the status of the setup
+
+
+def test_kernel_metadata_respects_store_metadata(tmp_path):
+    params = setup_kernel(tiny_params(tmp_path, store_metadata=False))
+    Model(params)
+    store_kernel_metadata(params, {"use_compressed_spikes": False})
+
+    assert not (tmp_path / "kernel_params.json").exists()
+    assert not (tmp_path / "kernel_status.json").exists()
+
+
+def test_run_with_kernel_params_puts_all_output_in_one_folder(tmp_path):
+    """data_path from kernel_params: recorder data and all metadata go to that folder."""
+
+    data_path = tmp_path / "from_kernel_params"
+    params = Parameters(N_scaling=0.05, K_scaling=0.05, t_presim=0.0, t_sim=100.0, print_time=False)
+
+    with pytest.warns(UserWarning, match="data_path"):
+        timers = microcircuit.run(
+            params, {"data_path": str(data_path), "use_compressed_spikes": False}
+        )
+
+    assert timers["total"] > 0.0
+    for name in ["params.json", "kernel_params.json", "kernel_status.json", "nodes.json"]:
+        assert (data_path / name).is_file()
+    assert {p.parent for p in tmp_path.glob("**/spike_recorder*.dat")} == {data_path}
+    assert json.loads((data_path / "params.json").read_text())["data_path"] == str(data_path)
+    assert (
+        json.loads((data_path / "kernel_status.json").read_text())["use_compressed_spikes"] is False
+    )
+    assert params.data_path == Path("data")  # the parameters passed in are not modified
+
+
+def test_run_with_kernel_params_from_yaml_file(tmp_path):
+    kernel_file = tmp_path / "kernel.yaml"
+    kernel_file.write_text("use_compressed_spikes: false\n")
+
+    microcircuit.run(tiny_params(tmp_path / "data"), kernel_file)
+
+    assert json.loads((tmp_path / "data" / "kernel_params.json").read_text()) == {
+        "use_compressed_spikes": False
+    }

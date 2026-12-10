@@ -32,6 +32,7 @@ It mirrors the notebook `microcircuit_example.ipynb`.
 import numpy as np
 
 # Step 1: import the microcircuit package
+from microcircuit.kernel import setup_kernel
 from microcircuit.model import Model
 import microcircuit.helpers as helpers
 from microcircuit.parameter_definitions import Parameters
@@ -51,6 +52,9 @@ params.data_path = "data/"
 
 # Step 3: create the network. The UserWarnings inform that, at this scaling,
 # L23E and L23I receive too little cortico-cortical input to fire in isolation.
+# setup_kernel() resets the NEST kernel and sets it up for the parameters; Model
+# checks that this was done.
+params = setup_kernel(params)
 model = Model(params)
 model.create_nodes()
 model.connect()

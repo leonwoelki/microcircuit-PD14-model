@@ -58,12 +58,8 @@ from pprint import pformat
 from docopt import docopt  # type: ignore
 
 from microcircuit import helpers
-from microcircuit.parameter_definitions import (
-    KERNEL_PARAM_TO_FIELD,
-    Parameters,
-    example_params_file,
-    merge_kernel_params,
-)
+from microcircuit.kernel import OVERLAPPING_KERNEL_PARAMS, setup_kernel
+from microcircuit.parameter_definitions import Parameters, example_params_file
 from microcircuit.simulation import run
 
 log = logging.getLogger()
@@ -93,7 +89,7 @@ def main():
         # The values of the packaged file are not set by the user, so kernel parameters may set
         # them too: drop those, so that the kernel values take their place without a conflict.
         set_by_kernel = {
-            KERNEL_PARAM_TO_FIELD[k] for k in kernel_params if k in KERNEL_PARAM_TO_FIELD
+            OVERLAPPING_KERNEL_PARAMS[k] for k in kernel_params if k in OVERLAPPING_KERNEL_PARAMS
         }
         overrides = {k: v for k, v in overrides.items() if k not in set_by_kernel}
     params = Parameters.model_validate(overrides)
@@ -102,7 +98,12 @@ def main():
         run(params, kernel_params)
 
     if args["show_config"]:
-        params, nest_kernel_params = merge_kernel_params(params, kernel_params)
+        # sets up the NEST kernel (which checks the kernel parameters), but builds nothing
+        params = setup_kernel(params, kernel_params)
+        # the overlapping ones are part of the model parameters printed above
+        nest_kernel_params = {
+            k: v for k, v in kernel_params.items() if k not in OVERLAPPING_KERNEL_PARAMS
+        }
         print()
         print("Model parameters:")
         print("-----------------")
