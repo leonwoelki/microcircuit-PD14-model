@@ -63,15 +63,18 @@ import microcircuit.helpers as helpers
 def _user_stacklevel() -> int:
     """
     Returns the `stacklevel` for `warnings.warn()` that attributes a warning raised in a
-    validator to the first caller outside this module and pydantic, i.e., to the user code
-    that constructed or modified the parameters.
+    validator to the first caller outside the microcircuit package and pydantic, i.e., to the
+    user code that constructed or modified the parameters, or that passed them to `Model` or
+    `run()`.
     """
+
+    package_dir = os.path.dirname(__file__) + os.sep
 
     frame = sys._getframe(1)  # caller of this function, i.e., the validator
     level = 1
     while frame is not None:
         filename = frame.f_code.co_filename
-        if filename != __file__ and f"{os.sep}pydantic{os.sep}" not in filename:
+        if not filename.startswith(package_dir) and f"{os.sep}pydantic{os.sep}" not in filename:
             return level
         frame = frame.f_back
         level += 1
@@ -230,7 +233,7 @@ def merge_kernel_params(
             warnings.warn(
                 f"kernel_params['{k}'] = {new!r} overrides the model parameter {field} = {old!r}.",
                 UserWarning,
-                stacklevel=2,
+                stacklevel=_user_stacklevel(),
             )
 
     return merged, nest_params

@@ -270,6 +270,15 @@ def test_kernel_params_overlapping_with_model_params_reach_nest(tmp_path):
     assert nest.GetKernelStatus("local_num_threads") == 2
 
 
+def test_override_warning_is_attributed_to_the_caller(tmp_path):
+    """The warning points to the user code, not to model.py."""
+
+    with pytest.warns(UserWarning, match="overrides") as record:
+        Model(tiny_params(tmp_path), {"rng_seed": 7}, explicit_params=set())
+
+    assert [w.filename for w in record] == [__file__]
+
+
 def test_tics_per_ms_and_resolution_in_one_call(tmp_path):
     """tics_per_ms has to be set together with resolution, which is why nest.set() is called once."""
 
