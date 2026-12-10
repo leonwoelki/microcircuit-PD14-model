@@ -51,8 +51,9 @@ def run(
     -----------
 
     params: Parameters, dict, str or path-like
-        A `Parameters` instance, or a dict or the path of a YAML file with parameter overrides
-        (see `Parameters.from_yaml()`).
+        A `Parameters` instance, or parameter overrides as a dict, the path of a YAML file (see
+        `Parameters.from_yaml()`) or an inline YAML string (see `helpers.load_mapping()`). A string
+        that is neither an existing file nor a mapping raises a `FileNotFoundError`.
 
     kernel_params: dict, str or path-like, optional
         NEST kernel parameters: a dict, the path of a YAML file or an inline YAML string. See

@@ -830,6 +830,7 @@ def load_mapping(source: "dict | str | os.PathLike") -> dict:
         - str: path to a YAML file if such a file exists, otherwise an inline mapping in YAML or
           JSON syntax, e.g. "{'N_scaling': 0.5}" or '{"N_scaling": 0.5}'. Unquoted keys need a
           space after the colon: "{N_scaling:0.5}" reads as the key "N_scaling:0.5".
+          A string that is neither, such as a mistyped file name, raises a `FileNotFoundError`.
 
         An empty file or string (or one with only comments) yields an empty mapping.
 
@@ -860,6 +861,12 @@ def load_mapping(source: "dict | str | os.PathLike") -> dict:
             raise TypeError(
                 f"{source}: expected a YAML mapping of names to values, "
                 f"got {type(loaded).__name__}."
+            )
+        if isinstance(loaded, str):
+            # a plain word such as "params.yml": most likely a file name with a typo
+            raise FileNotFoundError(
+                f"{source!r} is neither an existing file nor an inline mapping such as "
+                f'"{{N_scaling: 0.5}}".'
             )
         raise TypeError(
             f"{source!r} is neither an existing file nor a mapping of names to values "

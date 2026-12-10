@@ -336,6 +336,14 @@ def test_model_accepts_dict_and_yaml_for_params_and_kernel_params(tmp_path):
     assert nest.GetKernelStatus("use_compressed_spikes") is True
 
 
+def test_model_with_missing_params_file_raises_file_not_found(tmp_path, monkeypatch):
+    """A mistyped file name is not taken for an inline mapping."""
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError, match="params.yml"):
+        Model("params.yml")
+
+
 @pytest.mark.parametrize("kind", ["instance", "dict", "yaml"])
 @pytest.mark.parametrize("value", [0.1, 0.05])  # equal to the model parameter and different
 def test_conflicting_kernel_param_raises(tmp_path, kind, value):

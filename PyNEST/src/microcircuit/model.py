@@ -130,10 +130,10 @@ class Model:
 
     Parameters
     ----------
-    params: Parameters, dict or path-like
-        Object containing all model parameters, or a dict or the path of a YAML file with parameter
-        overrides (see `Parameters.from_yaml()`). The instance is not modified: the effective
-        parameters, i.e., including overlapping `kernel_params`, are in `Model.params`.
+    params: Parameters, dict, str or path-like
+        Object containing all model parameters, or parameter overrides as a dict, the path of a
+        YAML file or an inline YAML string (see `run()`). The instance is not modified: the
+        effective parameters, i.e., including overlapping `kernel_params`, are in `Model.params`.
     kernel_params: dict, str or path-like, optional
         NEST kernel parameters, as dict, path of a YAML file or inline YAML string. Parameters
         that overlap with model parameters (`resolution`, `rng_seed`, `local_num_threads`,

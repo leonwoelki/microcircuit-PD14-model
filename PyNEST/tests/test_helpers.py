@@ -14,7 +14,6 @@ import pytest
 
 from microcircuit.helpers import load_mapping
 
-
 # ---------------------------------------------------------------------------
 # load_mapping(): dict, YAML file or inline string
 # ---------------------------------------------------------------------------
@@ -89,7 +88,7 @@ def test_load_mapping_empty_file_yields_empty_mapping(tmp_path):
 def test_load_mapping_reports_misspelled_file_name(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    with pytest.raises(TypeError, match="neither an existing file nor a mapping"):
+    with pytest.raises(FileNotFoundError, match="neither an existing file nor an inline mapping"):
         load_mapping("params.yml")
 
 
