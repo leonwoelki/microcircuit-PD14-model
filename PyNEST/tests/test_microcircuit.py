@@ -261,7 +261,6 @@ def test_kernel_params_overlapping_with_model_params_reach_nest(tmp_path):
         model = Model(
             tiny_params(tmp_path),
             {"resolution": 0.2, "rng_seed": 7, "local_num_threads": 2},
-            explicit_params=set(),
         )
 
     assert model.params.sim_resolution == 0.2
@@ -274,7 +273,7 @@ def test_override_warning_is_attributed_to_the_caller(tmp_path):
     """The warning points to the user code, not to model.py."""
 
     with pytest.warns(UserWarning, match="overrides") as record:
-        Model(tiny_params(tmp_path), {"rng_seed": 7}, explicit_params=set())
+        Model(tiny_params(tmp_path), {"rng_seed": 7})
 
     assert [w.filename for w in record] == [__file__]
 
@@ -283,9 +282,7 @@ def test_tics_per_ms_and_resolution_in_one_call(tmp_path):
     """tics_per_ms has to be set together with resolution, which is why nest.set() is called once."""
 
     with pytest.warns(UserWarning):
-        Model(
-            tiny_params(tmp_path), {"resolution": 0.001, "tics_per_ms": 2000}, explicit_params=set()
-        )
+        Model(tiny_params(tmp_path), {"resolution": 0.001, "tics_per_ms": 2000})
 
     assert nest.GetKernelStatus("tics_per_ms") == 2000.0
     assert nest.GetKernelStatus("resolution") == 0.001
@@ -393,7 +390,7 @@ def test_kernel_metadata_is_stored(tmp_path):
     params = tiny_params(tmp_path)
 
     with pytest.warns(UserWarning):
-        model = Model(params, kernel_params, explicit_params=set())
+        model = Model(params, kernel_params)
     model.create_nodes()
     model.connect()
     model.simulate(params.t_sim)
@@ -439,7 +436,6 @@ def test_run_with_kernel_params(tmp_path):
     timers = microcircuit.run(
         {"N_scaling": 0.05, "K_scaling": 0.05, "t_presim": 0.0, "t_sim": 100.0},
         {"data_path": str(tmp_path / "data"), "use_compressed_spikes": False},
-        explicit_params=set(),
     )
 
     assert timers["total"] > 0.0

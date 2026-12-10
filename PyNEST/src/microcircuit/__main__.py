@@ -59,6 +59,7 @@ from docopt import docopt  # type: ignore
 
 from microcircuit import helpers
 from microcircuit.parameter_definitions import (
+    KERNEL_PARAM_TO_FIELD,
     Parameters,
     example_params_file,
     merge_kernel_params,
@@ -77,28 +78,31 @@ def main():
         log.setLevel(logging.DEBUG)
     log.debug(pformat(args))
 
-    if args["--params"]:
-        overrides = helpers.load_mapping(args["--params"])
-        log.info("Parameter overrides from --params: %s", overrides)
-        params = Parameters.model_validate(overrides)
-        explicit_params = None  # the keys given by the user
-    else:
-        params_file = example_params_file()
-        log.info("Reading parameter overrides from %s", params_file)
-        params = Parameters.from_yaml(params_file)
-        # the values of the packaged file are kept, but are not set by the user
-        explicit_params = set()
-
-    kernel_params = None
+    kernel_params = {}
     if args["--kernel_params"]:
         kernel_params = helpers.load_mapping(args["--kernel_params"])
         log.info("Kernel parameters from --kernel_params: %s", kernel_params)
 
+    if args["--params"]:
+        overrides = helpers.load_mapping(args["--params"])
+        log.info("Parameter overrides from --params: %s", overrides)
+    else:
+        params_file = example_params_file()
+        log.info("Reading parameter overrides from %s", params_file)
+        overrides = helpers.load_mapping(params_file)
+        # The values of the packaged file are not set by the user, so kernel parameters may set
+        # them too: drop those, so that the kernel values take their place without a conflict.
+        set_by_kernel = {
+            KERNEL_PARAM_TO_FIELD[k] for k in kernel_params if k in KERNEL_PARAM_TO_FIELD
+        }
+        overrides = {k: v for k, v in overrides.items() if k not in set_by_kernel}
+    params = Parameters.model_validate(overrides)
+
     if args["run"]:
-        run(params, kernel_params, explicit_params)
+        run(params, kernel_params)
 
     if args["show_config"]:
-        params, nest_kernel_params = merge_kernel_params(params, kernel_params, explicit_params)
+        params, nest_kernel_params = merge_kernel_params(params, kernel_params)
         print()
         print("Model parameters:")
         print("-----------------")

@@ -42,7 +42,6 @@ from microcircuit.parameter_definitions import Parameters
 def run(
     params: "Parameters | dict | str | os.PathLike",
     kernel_params: "dict | str | os.PathLike | None" = None,
-    explicit_params: "set | None" = None,
 ) -> dict:
     """
     Builds, simulates and evaluates the microcircuit, stores the metadata, and prints the timers.
@@ -59,10 +58,6 @@ def run(
         NEST kernel parameters: a dict, the path of a YAML file or an inline YAML string. See
         `Model` and `merge_kernel_params()` for how they combine with `params`.
 
-    explicit_params: set of str, optional
-        Names of the model parameters that count as set by the user when checking for conflicts
-        with `kernel_params`. Defaults to the fields set in `params` (see `Model`).
-
     Returns:
     --------
 
@@ -75,7 +70,7 @@ def run(
     """
 
     time_start = time.time()
-    model = Model(params, kernel_params, explicit_params)
+    model = Model(params, kernel_params)
 
     # effective parameters, i.e. including overlapping kernel parameters
     params = model.params

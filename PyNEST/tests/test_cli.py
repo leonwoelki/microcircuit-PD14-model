@@ -54,7 +54,7 @@ def test_run_with_params_file_and_kernel_params_file(tmp_path, monkeypatch):
 
 
 def test_without_params_the_packaged_values_do_not_conflict_with_kernel_params(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     """The packaged example file sets data_path and N_scaling, but they are not 'set by the user'."""
 
@@ -63,6 +63,9 @@ def test_without_params_the_packaged_values_do_not_conflict_with_kernel_params(
     with pytest.warns(UserWarning, match="data_path"):
         cli(monkeypatch, "-k", kernel_params, "show_config")
 
+    out = capsys.readouterr().out
+    assert str(tmp_path / "data") in out  # the kernel value replaces the packaged data_path
+    assert "'N_scaling': 0.2" in out  # the other packaged values are kept
     assert not (tmp_path / "data").exists()  # show_config builds nothing
 
 

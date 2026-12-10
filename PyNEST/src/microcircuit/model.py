@@ -142,12 +142,9 @@ class Model:
         Together with the model parameters they are set in a single call to `nest.set()`, so that
         they must be consistent with each other, e.g. `total_num_virtual_procs` must equal
         `local_num_threads` times the number of MPI processes.
-    explicit_params: set of str, optional
-        Names of the model parameters that count as set by the user when checking for conflicts
-        with `kernel_params`. Defaults to the fields set in `params`.
     """
 
-    def __init__(self, params, kernel_params=None, explicit_params=None):
+    def __init__(self, params, kernel_params=None):
 
         if not isinstance(params, Parameters):
             params = Parameters.model_validate(helpers.load_mapping(params))
@@ -158,9 +155,7 @@ class Model:
         )
 
         # effective model parameters, and the kernel parameters that go to NEST
-        self.params, self._nest_kernel_params = merge_kernel_params(
-            params, self.kernel_params, explicit_params
-        )
+        self.params, self._nest_kernel_params = merge_kernel_params(params, self.kernel_params)
 
         # initialize the NEST kernel first, so that invalid kernel parameters fail before
         # anything is created

@@ -1073,31 +1073,6 @@ def test_merge_kernel_params_reports_all_conflicts_at_once():
     assert "local_num_threads" not in message  # not set explicitly, so no conflict
 
 
-def test_merge_kernel_params_explicit_argument_replaces_model_fields_set():
-    params = Parameters(sim_resolution=0.1)
-
-    # nothing counts as set: the kernel value wins although the instance has the field set
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        merged, _ = merge_kernel_params(params, {"resolution": 0.1}, explicit=set())
-    assert merged.sim_resolution == 0.1
-
-    with pytest.raises(ValueError):
-        merge_kernel_params(Parameters(), {"resolution": 0.1}, explicit={"sim_resolution"})
-
-
-def test_merge_kernel_params_keeps_fields_not_counted_as_explicit():
-    """Values of the CLI's example file are kept, although they are not explicit."""
-
-    params = Parameters(N_scaling=0.2, K_scaling=0.2, data_path="data_example")
-
-    with pytest.warns(UserWarning):
-        merged, _ = merge_kernel_params(params, {"rng_seed": 3}, explicit=set())
-
-    assert merged.N_scaling == 0.2
-    assert merged.data_path == Path("data_example")
-
-
 def test_merge_kernel_params_data_path_override(tmp_path):
     params = Parameters(N_scaling=0.5)
 

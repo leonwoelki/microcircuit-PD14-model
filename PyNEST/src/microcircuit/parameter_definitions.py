@@ -94,7 +94,7 @@ KERNEL_PARAM_TO_FIELD = {
 
 
 def merge_kernel_params(
-    params: "Parameters", kernel_params: "dict | None", explicit: "set | None" = None
+    params: "Parameters", kernel_params: "dict | None"
 ) -> "tuple[Parameters, dict]":
     """
     Merges NEST kernel parameters into the model parameters.
@@ -102,8 +102,8 @@ def merge_kernel_params(
     A few kernel parameters have a model counterpart (`KERNEL_PARAM_TO_FIELD`). Each of these can
     be set only once, either as model parameter or as kernel parameter:
 
-    - If the model parameter was set explicitly, the same value or not, this is an error. All
-      conflicts are reported in one `ValueError`.
+    - If the model parameter was set explicitly (it is in `params.model_fields_set`), the same
+      value or not, this is an error. All conflicts are reported in one `ValueError`.
     - Otherwise the kernel value overrides the model parameter (with a warning if the value
       differs from the current one). The model parameters are re-validated with the overrides,
       so that all derived quantities agree with what NEST uses.
@@ -125,10 +125,6 @@ def merge_kernel_params(
     kernel_params: dict or None
         Kernel parameters as given by the user.
 
-    explicit: set of str, optional
-        Names of the model parameters that count as set by the user. Defaults to
-        `params.model_fields_set`.
-
     Returns:
     --------
 
@@ -148,7 +144,6 @@ def merge_kernel_params(
             "recorder labels, which already contain the full path of the data folder. Set the "
             "folder with data_path instead."
         )
-    explicit = params.model_fields_set if explicit is None else set(explicit)
 
     overlapping = {k: v for k, v in kernel_params.items() if k in KERNEL_PARAM_TO_FIELD}
     nest_params = {k: v for k, v in kernel_params.items() if k not in KERNEL_PARAM_TO_FIELD}
@@ -157,7 +152,7 @@ def merge_kernel_params(
         f"'{field}' is set in the model parameters ({getattr(params, field)!r}) and its kernel "
         f"counterpart '{k}' in the kernel parameters ({v!r})"
         for k, v in overlapping.items()
-        if (field := KERNEL_PARAM_TO_FIELD[k]) in explicit
+        if (field := KERNEL_PARAM_TO_FIELD[k]) in params.model_fields_set
     ]
     if conflicts:
         raise ValueError(
